@@ -1,0 +1,288 @@
+import json
+import subprocess
+
+import pytest
+from conftest import Person, step
+
+from mickro_factory import Check, Flow, FlowError, Human, Merge, Reply, TaskFile, each, task_problems
+from mickro_factory.journal import Journal
+from mickro_factory.tasks import Task
+
+
+def test_loop_feeds_back_and_separates_sessions(go):
+    worker, w = step("worker")
+    reviewer, r = step("reviewer", "revise", "done")
+    assert go(Flow(worker * reviewer)).status == "done"
+    assert w.turns[1].feedback == "feedback 1" and "feedback 1" in w.turns[1].prompt
+    assert w.turns[1].resume and w.turns[0].session_id == w.turns[1].session_id
+    assert not r.turns[1].resume and r.turns[0].session_id != r.turns[1].session_id
+    assert "revise" in r.turns[0].outcomes and "revise" not in w.turns[0].outcomes
+
+
+def test_exhausted_is_not_done_and_can_be_resumed_with_more_rounds(go):
+    worker, w = step("worker")
+    reviewer, r = step("reviewer", "revise", "revise", "done")
+    after, later = step("after")
+    flow = Flow((worker * reviewer).limit(2) >> after)
+    result = go(flow)
+    assert result.status == "exhausted" and "feedback 2" in result.feedback and not later.turns
+    assert go(Flow((worker * reviewer).limit(3) >> after)).status == "done"
+    assert (len(w.turns), len(r.turns), len(later.turns)) == (3, 3, 1)
+    assert w.turns[2].resume and w.turns[2].session_id == w.turns[0].session_id
+
+
+def test_outer_rejection_reenters_inner_loop(go):
+    a, agent = step("a")
+    tests, t = step("tests", "revise", "done", "done")
+    review, _ = step("review", "revise", "done")
+    assert go(Flow(a * tests * review)).status == "done"
+    assert len(agent.turns) == 3 and len(t.turns) == 3
+    assert len({turn.session_id for turn in agent.turns}) == 1
+
+
+def test_blocked_leaves_the_loop_and_is_routed(go):
+    worker, _ = step("worker", "blocked")
+    reviewer, r = step("reviewer")
+    helper, h = step("helper")
+    loop = worker * reviewer
+    assert go(Flow(loop >> Check("never", "false"), loop - "blocked" >> helper)).status == "done"
+    assert not r.turns and h.turns[0].feedback == "feedback 1"
+
+
+def test_flow_cycles_are_bounded(go):
+    a, agent = step("a")
+    check = Check("no", "echo nope; exit 1")
+    result = go(Flow(a >> check, check - "revise" >> a, max_visits=3))
+    assert result.status == "exhausted" and len(agent.turns) == 3 and "nope" in agent.turns[1].feedback
+
+
+def test_failed_step_is_retried_on_resume_and_finished_work_is_not(go):
+    def boom(turn):
+        raise RuntimeError("network")
+
+    first, f = step("first")
+    second, s = step("second", boom, "done")
+    flow = Flow(first >> second)
+    result = go(flow)
+    assert result.status == "failed" and "network" in result.feedback
+    assert go(flow).status == "done"
+    assert (len(f.turns), len(s.turns)) == (1, 2)
+    go(flow)
+    assert (len(f.turns), len(s.turns)) == (1, 2)
+
+
+def test_handled_failure_is_not_retried_after_the_flow_moved_on(go):
+    def boom(turn):
+        raise RuntimeError("no")
+
+    a, agent = step("a", boom)
+    b, _ = step("b", "done")
+    c, later = step("c", boom, "done")
+    flow = Flow(a - "failed" >> b >> c)
+    assert go(flow).status == "failed"
+    assert go(flow).status == "done" and len(agent.turns) == 1 and len(later.turns) == 2
+
+
+def test_resume_asks_again_where_it_was_blocked(go):
+    worker, w = step("w", "blocked", "done")
+    person = Person(lambda request: ("blocked", "wait") if len(person.seen) == 1 else ("done", ""))
+    flow = Flow(worker * Human("ok"))
+    assert [go(flow, terminal=person).status for _ in range(3)] == ["blocked", "blocked", "done"]
+    assert (len(w.turns), len(person.seen)) == (2, 2)
+
+
+def test_resume_rejects_changed_flow_or_inputs(go):
+    a, _ = step("a")
+    b, _ = step("b")
+    go(Flow(a), {"x": 1})
+    with pytest.raises(FlowError, match="different flow"):
+        go(Flow(a >> b), {"x": 1})
+    with pytest.raises(FlowError, match="different inputs"):
+        go(Flow(a), {"x": 2})
+
+
+def test_journal_survives_torn_line_and_has_one_writer(tmp_path):
+    journal = Journal(tmp_path / "r")
+    journal.emit("cost", path="a", usd=0.5)
+    with pytest.raises(RuntimeError, match="already active"):
+        Journal(tmp_path / "r")
+    journal.close()
+    with (tmp_path / "r/journal.jsonl").open("a") as file:
+        file.write('{"kind": "co')
+    journal = Journal(tmp_path / "r")
+    journal.emit("cost", path="a", usd=0.5)
+    journal.close()
+    journal = Journal(tmp_path / "r")
+    assert journal.spent == 1.0
+    journal.close()
+
+
+def test_only_a_really_interrupted_step_is_told_so(go):
+    def killed(turn):
+        raise KeyboardInterrupt
+
+    a, first = step("a")
+    b, second = step("b", killed, "done")
+    with pytest.raises(KeyboardInterrupt):
+        go(Flow(a >> b))
+    assert go(Flow(a >> b)).status == "done"
+    assert len(first.turns) == 1 and "interrupted" not in first.turns[0].prompt + second.turns[0].prompt
+    assert "interrupted" in second.turns[1].prompt
+
+
+def test_budget_stops_and_resumes(go):
+    a, _ = step("a", Reply("done", cost_usd=2))
+    b, agent = step("b")
+    assert go(Flow(a >> b), budget_usd=1).status == "budget" and not agent.turns
+    result = go(Flow(a >> b), budget_usd=5)
+    assert result.status == "done" and result.cost_usd == 2
+
+
+def test_missing_command_fails_instead_of_asking_for_changes(go):
+    a, agent = step("a")
+    assert go(Flow(a * Check("c", "no-such-command-xyz"))).status == "failed" and len(agent.turns) == 1
+
+
+def test_command_timeout_asks_for_changes(go):
+    a, _ = step("a")
+    assert go(Flow((a * Check("c", "sleep 30", timeout=0.2)).limit(1))).status == "exhausted"
+
+
+# Task graphs
+
+
+def task(id, *needs):
+    return {"id": id, "goal": "g", "acceptance": ["a"], "depends_on": list(needs)}
+
+
+def writes(name, data):
+    def reply(turn):
+        (turn.cwd / name).write_text(data if isinstance(data, str) else json.dumps(data))
+        return "done"
+
+    return reply
+
+
+def test_task_problems():
+    def problems(*tasks):
+        return task_problems([Task(**t) for t in tasks])
+
+    assert problems(task("a"), task("b", "a")) == []
+    assert problems(task("a", "c"), task("b", "a"), task("c", "b")) == ["circular dependency: a -> c -> b -> a"]
+    assert problems(task("a"), task("a"), task("b", "z")) == ["duplicate task id: a", "b depends on unknown task z"]
+    assert problems() == ["no tasks were produced"]
+
+
+def test_planner_repairs_an_invalid_graph(go):
+    misspelt = {**task("a"), "dependson": []}
+    cycle, good = [task("a", "b"), task("b", "a")], [task("a")]
+    plan, p = step(
+        "plan", *(writes("t.json", d) for d in ([misspelt], cycle, good)), outputs={"tasks": TaskFile("t.json")}
+    )
+    assert go(Flow(plan)).status == "done"
+    assert "dependson" in p.turns[1].prompt and "circular dependency" in p.turns[2].prompt
+
+
+def test_dependents_of_failed_work_are_blocked_and_resume_continues(go):
+    order = []
+
+    def work(turn):
+        id = turn.inputs["task"]["id"]
+        order.append(id)
+        return "blocked" if id == "a" and order.count("a") == 1 else "done"
+
+    body, _ = step("body", work, inputs=["task"])
+    flow = Flow(each(body, over="tasks", concurrency=3, isolation="shared"))
+    tasks = [task("c", "b"), task("b", "a"), task("a"), task("free")]
+    result = go(flow, {"tasks": tasks})
+    assert result.status == "incomplete" and sorted(order) == ["a", "free"]
+    assert "b: blocked (waiting for a)" in result.feedback and "c: blocked (waiting for b)" in result.feedback
+
+
+def test_dependency_order(go):
+    order = []
+    body, _ = step("body", lambda t: order.append(t.inputs["task"]["id"]) or "done", inputs=["task"])
+    tasks = [task("c", "a", "b"), task("b", "a"), task("a")]
+    assert go(Flow(each(body, over="tasks", concurrency=3, isolation="shared")), {"tasks": tasks}).status == "done"
+    assert order == ["a", "b", "c"]
+
+
+def git(path, *args):
+    return subprocess.run(["git", *args], cwd=path, check=True, capture_output=True, text=True).stdout
+
+
+def test_worktrees_conflict_is_fixed_by_worker_and_dependents_see_merged_code(go, repo):
+    def work(turn):
+        id = turn.inputs["task"]["id"]
+        if id == "last":
+            assert (turn.cwd / "base.txt").read_text() == "one two\n"
+        elif "conflict" in turn.feedback:
+            assert "<<<<<<<" in (turn.cwd / "base.txt").read_text()
+            (turn.cwd / "base.txt").write_text("one two\n")
+        else:
+            (turn.cwd / "base.txt").write_text(f"{id}\n")
+        return "done"
+
+    body, _ = step("body", work, inputs=["task"])
+    merge = Merge(verify="! grep -q '<<<' base.txt")
+    flow = Flow(each(body * merge, over="tasks", concurrency=2))
+    result = go(flow, {"tasks": [task("one"), task("two"), task("last", "one", "two")]}, workspace=repo, isolate=True)
+    assert result.status == "done", result.feedback
+    assert (result.workspace / "base.txt").read_text() == "one two\n"
+    assert (repo / "base.txt").read_text() == "base\n" and git(repo, "status", "--porcelain") == ""
+    assert git(repo, "show", f"{result.branch}:base.txt") == "one two\n"
+
+
+def test_unresolved_markers_are_never_merged(go, repo):
+    body, _ = step(
+        "body",
+        lambda t: "done" if t.feedback else writes("base.txt", t.inputs["task"]["id"])(t),
+        inputs=["task"],
+    )
+    flow = Flow(each((body * Merge()).limit(2), over="tasks", concurrency=2))
+    result = go(flow, {"tasks": [task("one"), task("two")]}, workspace=repo, isolate=True)
+    assert result.status == "incomplete"
+    assert "<<<" not in git(repo, "show", f"{result.branch}:base.txt")
+
+
+# People
+
+
+def test_human_feedback_reaches_the_agent_and_edits_are_approved(go):
+    worker, w = step("w", writes("spec.md", "draft"), outputs={"spec": "spec.md"})
+    reader, r = step("reader", inputs=["spec"])
+
+    def answer(request):
+        if len(person.seen) == 1:
+            return "revise", "shorter please"
+        # Edited while chatting, just before approving.
+        with open(request.files["spec"], "w") as file:
+            file.write("edited")
+        return "done", ""
+
+    person = Person(answer)
+    assert go(Flow(worker * Human("ok") >> reader), terminal=person).status == "done"
+    assert w.turns[1].feedback == "shorter please"
+    assert r.turns[0].inputs["spec"] == "edited"
+
+
+def test_invalid_edit_during_review_goes_back_to_the_worker(go):
+    plan, p = step("plan", writes("t.json", [task("a")]), outputs={"tasks": TaskFile("t.json")})
+
+    def answer(request):
+        if len(person.seen) == 1:
+            with open(request.files["tasks"], "w") as file:
+                json.dump([task("a", "a")], file)
+        return "done", ""
+
+    person = Person(answer)
+    assert go(Flow(plan * Human("ok")), terminal=person).status == "done"
+    assert "circular dependency: a -> a" in p.turns[1].feedback
+
+
+def test_plain_human_can_be_routed_like_any_step(go):
+    worker, w = step("w")
+    ok = Human("ok")
+    person = Person(lambda r: ("done", "") if len(person.seen) > 1 else ("revise", "again"))
+    assert go(Flow(worker >> ok, ok - "revise" >> worker), terminal=person).status == "done"
+    assert w.turns[1].feedback == "again" and w.turns[1].resume

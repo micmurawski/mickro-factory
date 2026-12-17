@@ -1,0 +1,219 @@
+"""Adapters that run one agent turn. A harness owns its own tools and agent loop."""
+
+from __future__ import annotations
+
+import inspect
+import json
+import re
+import time
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any, Protocol
+
+from .activity import Kind
+from .models import FAILED, TransientError, UsageLimitReached
+from .process import Completed
+from .sandbox import Launcher
+
+
+@dataclass(frozen=True)
+class Turn:
+    step: str
+    prompt: str
+    cwd: Path
+    session_id: str
+    resume: bool  # session_id already exists
+    outcomes: tuple[str, ...]  # statuses the agent may return
+    launcher: Launcher  # run processes through this, so they stay in the sandbox
+    readable: tuple[Path, ...] = ()  # directories outside cwd that hold inputs
+    inputs: dict[str, Any] = field(default_factory=dict)
+    feedback: str = ""
+    timeout: float | None = None
+    report: Callable[[Kind, str], None] = lambda kind, text: None  # shows activity in `fac watch`
+
+
+@dataclass(frozen=True)
+class Reply:
+    status: str
+    feedback: str = ""
+    summary: str = ""
+    cost_usd: float = 0.0
+
+
+class Harness(Protocol):
+    async def run(self, turn: Turn) -> Reply:
+        """Run one turn. Raise TransientError to have it retried, UsageLimitReached to pause the run.
+
+        With turn.resume the conversation may still be unknown, if it was stopped very early.
+        """
+        ...
+
+    def chat_command(self, turn: Turn) -> list[str] | None:
+        """Reopen this turn's conversation for a person."""
+        ...
+
+    def start_command(self, turn: Turn) -> list[str]:
+        """Begin an interactive step for a person."""
+        ...
+
+
+# Claude Code already retries these itself for a while before it gives up.
+_TRANSIENT_STATUS = {408, 409, 429, 500, 502, 503, 504, 529}
+_TRANSIENT_TEXT = re.compile(
+    r"overloaded|connection (error|refused|reset)|network|timed out|fetch failed|ECONN|ENOTFOUND|ETIMEDOUT|EAI_AGAIN",
+    re.IGNORECASE,
+)
+
+
+def _brief(tool: str, arguments: Any) -> str:
+    """A tool call on one line: its most telling argument, or all of them."""
+    if isinstance(arguments, dict):
+        for key in ("command", "file_path", "pattern", "url", "query", "skill", "description"):
+            if isinstance(arguments.get(key), str):
+                return f"{tool}  {arguments[key]}"
+    return f"{tool}  {json.dumps(arguments, ensure_ascii=False)}" if arguments else tool
+
+
+def _report_event(event: dict, report: Callable[[Kind, str], None]) -> None:
+    """Translate one line of Claude's event stream."""
+    message = event.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    for block in content if isinstance(content, list) else []:
+        kind = block.get("type") if isinstance(block, dict) else None
+        if kind == "text" and event["type"] == "assistant" and block["text"].strip():
+            report("text", block["text"].strip())
+        elif kind == "tool_use" and block["name"] != "StructuredOutput":
+            report("tool", _brief(block["name"], block.get("input")))
+        elif kind == "tool_result":
+            parts = block.get("content") or ""
+            if isinstance(parts, list):
+                parts = "\n".join(part.get("text", f"[{part.get('type')}]") for part in parts if isinstance(part, dict))
+            if parts != "Structured output provided successfully":
+                report("result", str(parts).strip())
+
+
+@dataclass(frozen=True)
+class Claude:
+    """Claude Code. `skills` are names it can already find; `plugins` are directories to load."""
+
+    model: str | None = None
+    system_prompt: str | None = None
+    skills: Sequence[str] = ()
+    plugins: Sequence[str | Path] = ()
+    hooks: dict | None = None
+    permission_mode: str = "acceptEdits"
+    allowed_tools: Sequence[str] = ()
+    extra_args: Sequence[str] = ()
+    executable: str = "claude"
+
+    def _options(self, turn: Turn) -> list[str]:
+        args = ["--permission-mode", self.permission_mode]
+        if self.model:
+            args += ["--model", self.model]
+        system = [self.system_prompt] if self.system_prompt else []
+        if self.skills:
+            system.append("Use these skills when they apply: " + ", ".join(self.skills))
+        if system:
+            args += ["--append-system-prompt", "\n\n".join(system)]
+        for plugin in self.plugins:
+            args += ["--plugin-dir", str(plugin)]
+        if self.hooks:
+            args += ["--settings", json.dumps({"hooks": self.hooks})]
+        # A rule rather than --add-dir, which allows writing and asks a person to trust the directory.
+        allowed = [*self.allowed_tools, *(f"Read(/{path}/**)" for path in turn.readable)]
+        if allowed:
+            args.append("--allowedTools=" + ",".join(allowed))
+        return [*args, *self.extra_args]
+
+    def _turn_options(self, turn: Turn) -> list[str]:
+        return [*self._options(turn), "--resume" if turn.resume else "--session-id", turn.session_id]
+
+    def chat_command(self, turn: Turn) -> list[str]:
+        return [self.executable, *self._options(turn), "--resume", turn.session_id]
+
+    def start_command(self, turn: Turn) -> list[str]:
+        return [self.executable, *self._turn_options(turn), turn.prompt]
+
+    async def run(self, turn: Turn) -> Reply:
+        schema = {
+            "type": "object",
+            "properties": {
+                "status": {"type": "string", "enum": list(turn.outcomes)},
+                "feedback": {"type": "string"},
+                "summary": {"type": "string"},
+            },
+            "required": ["status", "feedback", "summary"],
+            "additionalProperties": False,
+        }
+        options = ["--output-format", "stream-json", "--verbose", "--json-schema", json.dumps(schema)]
+        data: dict = {}
+        limits: dict = {}
+
+        def on_line(line: str, error: bool) -> None:
+            if error or not line.startswith("{"):
+                return
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                return
+            if event.get("type") == "result":
+                data.update(event)
+            elif event.get("type") == "rate_limit_event":
+                limits.update(event.get("rate_limit_info") or {})
+            elif event.get("type") in {"assistant", "user"}:
+                _report_event(event, lambda kind, text: turn.report(kind, text.replace(f"{turn.cwd}/", "")))
+
+        result = await turn.launcher.run(
+            [self.executable, "-p", *options, *self._turn_options(turn)],
+            stdin=turn.prompt,
+            timeout=turn.timeout,
+            on_line=on_line,
+        )
+        if turn.resume and "No conversation found" in result.stdout + result.stderr:
+            return await self.run(replace(turn, resume=False))
+        self._raise_if_temporary(result, data, limits)
+        if not data:
+            detail = (result.stderr or result.stdout).strip()[-2000:]
+            raise RuntimeError(f"claude exited with {result.code}: {detail}")
+        cost = data.get("total_cost_usd") or 0.0
+        answer = data.get("structured_output")
+        if result.code or data.get("is_error") or not isinstance(answer, dict):
+            detail = data.get("result") or data.get("subtype") or "no structured result"
+            return Reply(FAILED, feedback=f"claude: {detail}", cost_usd=cost)
+        return Reply(**answer, cost_usd=cost)
+
+    @staticmethod
+    def _raise_if_temporary(result: Completed, data: dict, limits: dict) -> None:
+        if not (result.code or data.get("is_error")):
+            return
+        detail = str(
+            data.get("result") or (result.stderr or result.stdout).strip()[-500:] or f"exit code {result.code}"
+        )
+        if limits.get("status") == "rejected" or re.search(r"usage limit|hit your .*limit", detail, re.IGNORECASE):
+            resets = limits.get("resetsAt")
+            when = time.strftime(" It resets at %H:%M on %d %b.", time.localtime(resets)) if resets else ""
+            raise UsageLimitReached(f"Claude: {detail}{when}")
+        killed = result.code in {137, 139, 143} and not data
+        if killed or data.get("api_error_status") in _TRANSIENT_STATUS or _TRANSIENT_TEXT.search(detail):
+            raise TransientError(f"claude: {detail}")
+
+
+@dataclass(frozen=True)
+class Scripted:
+    """An offline harness: a function that may write files and returns a Reply. Never sandboxed."""
+
+    function: Callable[[Turn], Reply | Awaitable[Reply]]
+    chat: Sequence[str] | None = None
+
+    async def run(self, turn: Turn) -> Reply:
+        reply = self.function(turn)
+        return await reply if inspect.isawaitable(reply) else reply
+
+    def chat_command(self, turn: Turn) -> list[str] | None:
+        return [*self.chat, turn.session_id] if self.chat else None
+
+    def start_command(self, turn: Turn) -> list[str]:
+        if not self.chat:
+            raise ValueError("An interactive step needs Scripted(chat=[...])")
+        return [*self.chat, turn.session_id]

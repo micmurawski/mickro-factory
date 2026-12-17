@@ -1,0 +1,455 @@
+"""Leaf units: an agent, a check, a person, and integration of a task's branch."""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+import json
+import os
+import shutil
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from functools import partial
+from pathlib import Path, PurePosixPath
+from typing import Any, Literal
+from uuid import uuid4
+
+from pydantic import TypeAdapter, ValidationError
+
+from . import git
+from .activity import Kind
+from .dsl import FlowError, Unit, check_name
+from .engine import Run, Scope
+from .harness import Harness, Reply, Turn
+from .models import BLOCKED, DONE, FAILED, REVISE, Artifact, Outcome, Session, TransientError, slug
+from .review import Request
+from .sandbox import Host, Launcher, Sandbox
+from .tasks import Task, task_problems
+
+RETRY_DELAYS = (10, 60, 180)  # seconds
+INTERRUPTED = (
+    "Your earlier work on this step was interrupted. Files may be half-written, and actions may have happened"
+    " without you seeing the result. Check the current state first, with git status and git diff if available. Keep what is good, repair or redo the rest, and finish the step."
+    " The instructions were:"
+)
+
+
+@dataclass(frozen=True)
+class JsonFile:
+    """A JSON output that must match `type` and pass `check`, which returns problems."""
+
+    path: str
+    type: Any = Any
+    check: Callable[[Any], list[str]] | None = None
+
+    def problems(self, text: str) -> list[str]:
+        try:
+            value = TypeAdapter(self.type).validate_json(text)
+        except ValidationError as exc:
+            return [f"{'.'.join(map(str, e['loc'])) or 'document'}: {e['msg']}" for e in exc.errors()]
+        return self.check(value) if self.check else []
+
+
+def TaskFile(path: str, model: type[Task] = Task) -> JsonFile:
+    """A list of tasks with unique ids, known dependencies and no cycles."""
+    return JsonFile(path, list[model], task_problems)
+
+
+def _collect(run: Run, scope: Scope, outputs: Mapping[str, str | JsonFile]) -> tuple[dict[str, Artifact], list[str]]:
+    """Validate and snapshot files, so later edits cannot change what was reviewed."""
+    artifacts, problems = {}, []
+    for name, spec in outputs.items():
+        relative = spec.path if isinstance(spec, JsonFile) else spec
+        source = scope.workspace / relative
+        # A link could point at a host file that the sandbox itself cannot read.
+        if not source.resolve().is_relative_to(scope.workspace.resolve()):
+            problems.append(f"{relative}: must be a real file inside the workspace")
+            continue
+        if not source.is_file():
+            problems.append(f"{relative}: file was not created")
+            continue
+        if isinstance(spec, JsonFile):
+            found = spec.problems(source.read_text(encoding="utf-8"))
+            if found:
+                problems += [f"{relative}: {problem}" for problem in found]
+                continue
+        target = run.artifacts / slug(scope.path, scope.cause) / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        with target.open("rb") as copy:
+            os.fsync(copy.fileno())  # The journal will say that this exists.
+        kind = "json" if isinstance(spec, JsonFile) else "file"
+        artifacts[name] = Artifact(kind=kind, path=str(target), source=str(source))
+    return artifacts, problems
+
+
+def _need(unit: Unit, inputs: Sequence[str], available: frozenset[str]) -> None:
+    if missing := [name for name in inputs if name not in available]:
+        raise FlowError(f"{unit.name!r} needs {', '.join(missing)}, which is not produced on every route to it")
+
+
+def _for_person(launcher: Launcher, command: list[str] | None) -> tuple[list[str] | None, list[str] | None]:
+    """Wrap an interactive command, with the command that cleans up after it.
+
+    The name is fixed per conversation, so reopening a chat replaces an abandoned one.
+    """
+    if command is None:
+        return None, None
+    name = f"mickro-factory-chat-{launcher.room.run[:8]}-{launcher.room.home.name[-8:]}"
+    wrapped = launcher.sandbox.wrap(command, launcher.room, name=name, agent=True, interactive=True)
+    return wrapped, launcher.sandbox.stop(name)
+
+
+@dataclass(frozen=True)
+class Step(Unit):
+    """One agent turn in a harness. Declared outputs are verified before it counts as done."""
+
+    name: str
+    harness: Harness
+    prompt: str
+    inputs: Sequence[str] = ()
+    outputs: Mapping[str, str | JsonFile] = field(default_factory=dict)
+    routes: Sequence[str] = ()  # extra outcomes the agent may choose, for `step - "name" >> ...`
+    interactive: bool = False  # work with a person in a terminal window
+    session: Literal["resume", "fresh"] = "resume"
+    repairs: int = 2  # extra turns to fix missing or invalid outputs
+    timeout: float | None = 3600
+    sandbox: Sandbox | None = None  # default: the sandbox given to run()
+
+    def __post_init__(self):
+        check_name(self.name)
+        if not isinstance(self.prompt, str):
+            raise FlowError(f"{self.name!r}: prompt must be text; use PromptTemplate(...).fill(...)")
+        for field_name in ("inputs", "routes"):
+            if isinstance(getattr(self, field_name), str):
+                raise FlowError(f"{field_name} must be a list of names")
+        for spec in self.outputs.values():
+            path = PurePosixPath(spec.path if isinstance(spec, JsonFile) else spec)
+            if path.is_absolute() or ".." in path.parts:
+                raise FlowError(f"Output {path} must stay inside the workspace")
+
+    def _choices(self, reviewing: bool) -> tuple[str, ...]:
+        return tuple(dict.fromkeys((DONE, *([REVISE] if reviewing else []), BLOCKED, *self.routes)))
+
+    def outcomes(self, *, reviewing=False):
+        return frozenset((*self._choices(reviewing), FAILED))
+
+    def check(self, available, *, isolated):
+        _need(self, self.inputs, available)
+        return frozenset(self.outputs)
+
+    async def execute(self, scope):
+        return await scope.run.record(scope, lambda: self._work(scope))
+
+    async def _prompt(self, scope: Scope, resume: bool) -> str:
+        parts = []
+        if not (resume and scope.feedback):
+            parts.append(self.prompt)
+        if scope.feedback:
+            parts.append(f"## Feedback to address\n{scope.feedback}")
+        if scope.reviewing and scope.subject:
+            base = await scope.diff_base()
+            where = f"\nCompare with commit {base}; also check untracked files." if base else ""
+            parts.append(f"## Work under review\n{scope.subject.summary or 'See the workspace.'}{where}")
+        if not isinstance(self.sandbox or scope.run.sandbox, Host):
+            parts.append(
+                "You are in a sandbox. Git is read-only: leave changes uncommitted, they are committed for you."
+            )
+        if self.inputs:
+            lines = []
+            for name in self.inputs:
+                artifact = scope.artifacts[name]
+                inline = artifact.value if isinstance(artifact.value, str) else json.dumps(artifact.value, indent=2)
+                lines.append(f"### {name}\n{inline if artifact.kind == 'value' else 'Read ' + artifact.path}")
+            parts.append("## Inputs\n" + "\n\n".join(lines))
+        if self.outputs:
+            lines = []
+            for spec in self.outputs.values():
+                if isinstance(spec, JsonFile):
+                    schema = json.dumps(TypeAdapter(spec.type).json_schema())
+                    lines.append(f"- {spec.path}, JSON matching {schema}")
+                else:
+                    lines.append(f"- {spec}")
+            parts.append("## Files to write, relative to the working directory\n" + "\n".join(lines))
+        if self.interactive:
+            parts.append(
+                "You are talking with a person. When the work is finished, tell them to type /exit to continue."
+            )
+            return "\n\n".join(parts)
+        meaning = {
+            DONE: "the work is acceptable" if scope.reviewing else "the work is complete",
+            REVISE: "changes are needed; say exactly which in feedback",
+            BLOCKED: "you cannot continue without outside help; explain in feedback",
+        }
+        choices = self._choices(scope.reviewing)
+        parts.append(
+            "## Finish with a status\n" + "\n".join(f"- {c}: {meaning.get(c, 'as described')}" for c in choices)
+        )
+        return "\n\n".join(parts)
+
+    async def _work(self, scope: Scope) -> Outcome:
+        run = scope.run
+        key = scope.path if self.session == "fresh" else scope.session
+        unfinished = run.journal.unfinished_session(scope.path, scope.cause)
+        resume = unfinished is not None or key in run.sessions
+        if self.interactive and unfinished and not run.journal.times(scope.path, scope.cause):
+            # The open request, if any, continues the conversation; without one it never began.
+            resume = key in run.sessions
+        session_id = unfinished or run.sessions.get(key) or str(uuid4())
+        # Saved before the agent starts, so that a crash does not lose the conversation.
+        run.journal.emit("session", path=scope.path, cause=scope.cause, id=session_id)
+        prompt = await self._prompt(scope, resume and unfinished is None)
+        if unfinished or run.journal.interrupted(scope.path, scope.cause):
+            prompt = f"{INTERRUPTED}\n\n{prompt}"
+        feedback = scope.feedback
+        launcher = scope.launcher(self.sandbox, key, agent=True)
+        for attempt in range(self.repairs + 1):
+            run.check_budget()
+            turn = Turn(
+                step=self.name,
+                prompt=prompt,
+                cwd=scope.workspace,
+                session_id=session_id,
+                resume=resume,
+                outcomes=self._choices(scope.reviewing),
+                launcher=launcher,
+                readable=(run.artifacts,),
+                inputs={name: scope.artifacts[name].load() for name in self.inputs},
+                feedback=feedback,
+                timeout=self.timeout,
+                report=partial(run.report, scope),
+            )
+            run.report(scope, "prompt", feedback or self.prompt)
+            reply = await (self._converse(scope, turn, attempt) if self.interactive else self._run(scope, turn))
+            run.spend(scope, reply.cost_usd)
+            if reply.status not in (*turn.outcomes, FAILED):
+                raise ValueError(f"{self.name} returned unknown status {reply.status!r}")
+            artifacts, problems = _collect(run, scope, self.outputs) if reply.status == DONE else ({}, [])
+            if not problems:
+                chat, stop = _for_person(launcher, self.harness.chat_command(turn))
+                session = Session(id=session_id, key=key, cwd=str(scope.workspace), chat=chat, stop=stop)
+                return Outcome(
+                    status=reply.status,
+                    feedback=reply.feedback,
+                    summary=reply.summary,
+                    artifacts=artifacts,
+                    session=None if reply.status == FAILED else session,
+                )
+            resume = True
+            feedback = "The required outputs are not valid yet:\n" + "\n".join(f"- {p}" for p in problems)
+            prompt = f"{feedback}\nFix them, then finish again."
+        return Outcome(status=FAILED, feedback=feedback)
+
+    async def _run(self, scope: Scope, turn: Turn) -> Reply:
+        """One turn, continued in the same conversation after network or service problems."""
+        for delay in (*RETRY_DELAYS, None):
+            try:
+                return await self.harness.run(turn)
+            except TransientError as exc:
+                if delay is None:
+                    raise
+                scope.run.progress.retrying(scope.path, str(exc), delay)
+                scope.run.report(scope, "note", f"{exc}\nTrying again in {delay} seconds.")
+                await asyncio.sleep(delay)
+            prompt = turn.prompt if turn.prompt.startswith(INTERRUPTED) else f"{INTERRUPTED}\n\n{turn.prompt}"
+            turn = replace(turn, resume=True, prompt=prompt)
+        raise AssertionError("unreachable")
+
+    async def _converse(self, scope: Scope, turn: Turn, attempt: int) -> Reply:
+        start, stop = _for_person(turn.launcher, self.harness.start_command(turn))
+        chat, _ = _for_person(turn.launcher, self.harness.chat_command(turn))
+        decision = await scope.run.desk.ask(
+            Request(
+                run_id=scope.run.id,
+                path=scope.path,
+                cause=f"{scope.cause}:{scope.run.journal.times(scope.path, scope.cause)}:{attempt}",
+                kind="interactive",
+                instructions="The conversation ended before the result was written. Continue it, or accept as is.",
+                context=turn.feedback,
+                workspace=str(scope.workspace),
+                files={
+                    name: str(scope.workspace / (spec.path if isinstance(spec, JsonFile) else spec))
+                    for name, spec in self.outputs.items()
+                },
+                start=start,
+                chat=chat,
+                stop=stop,
+            )
+        )
+        return Reply(decision.status, feedback=decision.feedback)
+
+
+@dataclass(frozen=True)
+class CheckInputs:
+    workspace: Path
+    artifacts: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class Check(Unit):
+    """A deterministic reviewer: a shell command, or a function returning a list of problems.
+
+    Commands run in the sandbox, without credentials. Functions are your code and run here.
+    """
+
+    verb = "passed"
+
+    name: str
+    test: str | Callable[[CheckInputs], Any]
+    inputs: Sequence[str] = ()
+    timeout: float | None = 900
+    sandbox: Sandbox | None = None
+
+    def __post_init__(self):
+        check_name(self.name)
+        if self.sandbox is not None and not isinstance(self.test, str):
+            raise FlowError("Only a command can be sandboxed; a function runs in this process")
+
+    def outcomes(self, *, reviewing=False):
+        return frozenset({DONE, REVISE, FAILED})
+
+    def check(self, available, *, isolated):
+        _need(self, self.inputs, available)
+        return frozenset()
+
+    async def execute(self, scope):
+        return await scope.run.record(scope, lambda: self._work(scope))
+
+    async def _work(self, scope: Scope) -> Outcome:
+        if isinstance(self.test, str):
+            return await run_command(
+                self.test, scope.launcher(self.sandbox, scope.path), self.timeout, partial(scope.run.report, scope)
+            )
+        loaded = {name: scope.artifacts[name].load() for name in self.inputs}
+        problems = self.test(CheckInputs(scope.workspace, loaded))
+        if inspect.isawaitable(problems):
+            problems = await problems
+        if not isinstance(problems, list):
+            raise TypeError(f"{self.name} must return a list of problems, empty when it passes")
+        return Outcome(status=REVISE if problems else DONE, feedback="\n".join(map(str, problems)))
+
+
+async def run_command(
+    command: str, launcher: Launcher, timeout: float | None, report: Callable[[Kind, str], None]
+) -> Outcome:
+    report("tool", command)
+    try:
+        result = await launcher.run(
+            ["/bin/sh", "-c", command], timeout=timeout, on_line=lambda line, _: report("output", line)
+        )
+    except TimeoutError:
+        return Outcome(status=REVISE, feedback=f"`{command}` did not finish within {timeout} seconds")
+    if result.code == 0:
+        return Outcome(status=DONE)
+    output = (result.stdout + result.stderr).strip()[-6000:]
+    # The command (126, 127) or container (125) could not run; no revision of the work fixes that.
+    status = FAILED if result.code in {125, 126, 127} else REVISE
+    return Outcome(status=status, feedback=f"`{command}` exited with {result.code}:\n{output}")
+
+
+@dataclass(frozen=True)
+class Human(Unit):
+    """A person decides in a terminal window, and can chat with the agent whose work it is."""
+
+    verb = "approved"
+
+    name: str
+    instructions: str = ""
+
+    def __post_init__(self):
+        check_name(self.name)
+
+    def outcomes(self, *, reviewing=False):
+        return frozenset({DONE, REVISE, BLOCKED, FAILED})
+
+    async def execute(self, scope):
+        return await scope.run.record(scope, lambda: self._work(scope))
+
+    async def _work(self, scope: Scope) -> Outcome:
+        subject = scope.subject or Outcome(status=DONE)
+        session = subject.session
+        # Show the live files: the chat may improve them before they are approved.
+        files = {name: a.source for name, a in subject.artifacts.items() if a.source}
+        decision = await scope.run.desk.ask(
+            Request(
+                run_id=scope.run.id,
+                path=scope.path,
+                cause=f"{scope.cause}:{scope.run.journal.times(scope.path, scope.cause)}",
+                kind="review",
+                instructions=self.instructions,
+                context="\n\n".join(filter(None, (subject.summary, scope.feedback))),
+                workspace=str(scope.workspace),
+                base=await scope.diff_base(),
+                files=files,
+                chat=session.chat if session else None,
+                chat_cwd=session.cwd if session else None,
+                stop=session.stop if session else None,
+            )
+        )
+        artifacts = {}
+        if decision.status == DONE:
+            outputs = {name: scope.run.specs[name] for name in files}
+            artifacts, problems = _collect(scope.run, scope, outputs)
+            if problems:
+                return Outcome(status=REVISE, feedback="Edited during review, now invalid:\n" + "\n".join(problems))
+        return Outcome(status=decision.status, feedback=decision.feedback, artifacts=artifacts)
+
+    def draw(self, id):
+        return [f'{id}(["{self.name}"])']
+
+
+@dataclass(frozen=True)
+class Merge(Unit):
+    """Bring a task's branch into the integration branch, one task at a time.
+
+    Newer integration work is merged into the task first, so conflicts are fixed in
+    the task's worktree. Use it as a reviewer (`Build * Merge()`) to have the agent
+    fix conflicts, and failures of `verify` on the combined code.
+    """
+
+    verb = "merged"
+
+    name: str = "merge"
+    verify: str | None = None
+    timeout: float | None = 900
+    sandbox: Sandbox | None = None
+
+    def __post_init__(self):
+        check_name(self.name)
+
+    def outcomes(self, *, reviewing=False):
+        return frozenset({DONE, REVISE, FAILED})
+
+    def check(self, available, *, isolated):
+        if not isolated:
+            raise FlowError(f"{self.name!r} only works inside each(..., isolation='worktree')")
+        return frozenset()
+
+    async def execute(self, scope):
+        return await scope.run.record(scope, lambda: self._work(scope))
+
+    async def _work(self, scope: Scope) -> Outcome:
+        work, target = scope.workspace, scope.target
+        async with scope.run.locks[target]:
+            if files := await git.unresolved(work):
+                return self._conflict(files)
+            try:
+                await git.commit_all(work, f"factory: {scope.path}")
+            except git.NestedRepository as exc:
+                return Outcome(status=REVISE, feedback=str(exc))
+            latest = await git.head(target)
+            if not await git.contains(work, latest) and (files := await git.merge(work, latest)):
+                return self._conflict(files)
+            if self.verify:
+                launcher = scope.launcher(self.sandbox, scope.path)
+                outcome = await run_command(self.verify, launcher, self.timeout, partial(scope.run.report, scope))
+                if outcome.status != DONE:
+                    return outcome
+                await git.commit_all(work, f"factory: {scope.path} verify")
+            await git.fast_forward(target, await git.head(work))
+        return Outcome(status=DONE)
+
+    @staticmethod
+    def _conflict(files: list[str]) -> Outcome:
+        text = "Merging other finished tasks caused conflicts. Resolve the conflict markers in:\n"
+        return Outcome(status=REVISE, feedback=text + "\n".join(files))

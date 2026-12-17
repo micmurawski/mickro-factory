@@ -1,0 +1,318 @@
+"""The `fac` command."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import re
+import shlex
+import signal
+import subprocess
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+from rich.console import Console
+
+from .dsl import FlowError, check_name
+from .journal import RunActive
+from .models import BLOCKED, DONE, REVISE
+from .recipe import load_flow
+from .review import Ticket, default_home, pending
+from .sandbox import SandboxError
+from .status import load, load_all
+from .watch import choose, find, follow, follow_all, show_agents, show_runs
+
+LAUNCH = "launch.json"  # how to start this run again
+
+
+def _plain(text: str) -> str:
+    """Agent text must not control the reviewer's terminal."""
+    return re.sub(r"[^\S\n\t ]|[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", text)
+
+
+def _feedback() -> str:
+    print("What should change? Finish with an empty line.")
+    lines = []
+    while line := input("> ").strip():
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def _git(ticket: Ticket, *args: str) -> None:
+    # Inspecting a nested repository would run programs named in its config.
+    safe = ["-c", "core.fsmonitor=false", "-c", "diff.ignoreSubmodules=all"]
+    subprocess.run(["git", *safe, "-C", ticket.request.workspace, *args], check=False)
+
+
+def _stop(ticket: Ticket) -> None:
+    if ticket.request.stop:
+        subprocess.run(ticket.request.stop, check=False, capture_output=True)
+
+
+def _chat(ticket: Ticket) -> bool:
+    """Run the conversation; whether it ended normally."""
+    request = ticket.request
+    command = request.chat if ticket.started or not request.start else request.start
+    if command is None:
+        print("This step has no conversation to resume.")
+        return False
+    ticket.mark_started()
+    _stop(ticket)  # A chat abandoned in a closed window may still be running.
+    try:
+        return subprocess.run(command, cwd=request.chat_cwd or request.workspace, check=False).returncode == 0
+    except OSError as exc:
+        print(f"Could not start the conversation: {exc}")
+        return False
+    finally:
+        _stop(ticket)
+
+
+def _finished(ticket: Ticket) -> bool:
+    """Whether an interactive step wrote its outputs, at least one of them since it was requested."""
+    files = [Path(file) for file in ticket.request.files.values()]
+    since = ticket.file.stat().st_mtime
+    return bool(files) and all(f.is_file() for f in files) and any(f.stat().st_mtime >= since for f in files)
+
+
+def _accept(ticket: Ticket) -> int:
+    print("Result written, continuing.")
+    try:
+        ticket.decide(DONE)
+    except FileExistsError:
+        print("Already answered elsewhere.")
+    return 0
+
+
+def review(ticket: Ticket) -> int:
+    request = ticket.request
+    ticket.mark_open()
+    interactive = request.kind == "interactive"
+    # Leaving the conversation is enough when it produced something; closing the window is not.
+    if interactive and not ticket.started and _chat(ticket) and _finished(ticket):
+        return _accept(ticket)
+    options = {"a": "accept result" if interactive else "approve", "b": "block"}
+    if not interactive:
+        options["r"] = "request changes"
+    if request.chat:
+        options["c"] = "chat"
+    if request.files:
+        options["v"] = "view files"
+    if request.base:
+        options["d"] = "diff"
+    options["q"] = "quit, decide later"
+    while True:
+        print(f"\n=== {request.path}  (run {request.run_id}) ===")
+        for text in (request.instructions, request.context):
+            if text:
+                print(_plain(text) + "\n")
+        for name, file in request.files.items():
+            print(f"  {name}: {file}")
+        if request.base:
+            _git(ticket, "--no-pager", "status", "--short")
+            _git(ticket, "--no-pager", "diff", "--stat", request.base)
+        print("\n" + "  ".join(f"[{key}] {label}" for key, label in options.items()))
+        choice = input("> ").strip().lower()[:1]
+        if choice not in options:
+            continue
+        if choice == "q":
+            print("Still pending.")
+            return 1
+        if choice == "c":
+            if _chat(ticket) and interactive and _finished(ticket):
+                return _accept(ticket)
+        elif choice == "v":
+            pager = shlex.split(os.environ.get("PAGER", "less"))
+            subprocess.run([*pager, *request.files.values()], check=False)
+        elif choice == "d":
+            _git(ticket, "diff", request.base)
+        else:
+            feedback = "" if choice == "a" else _feedback()
+            if choice == "r" and not feedback:
+                print("Changes need a description.")
+                continue
+            try:
+                ticket.decide({"a": DONE, "r": REVISE, "b": BLOCKED}[choice], feedback)
+            except FileExistsError:
+                print("Already answered elsewhere.")
+            return 0
+
+
+def _run_directory(home: Path, run_id: str | None) -> Path:
+    """The named run, or the one most recently active."""
+    if run_id is None:
+        runs = load_all(home)
+        if not runs:
+            raise FlowError("No runs yet. Start one with: fac run recipe.py")
+        run_id = runs[0].run_id
+    check_name(run_id)
+    directory = home / "runs" / run_id
+    if load(directory) is None:
+        raise FlowError(f"No run with id {run_id!r}. See: fac list runs")
+    return directory
+
+
+def _inputs(pairs: list[str]) -> dict[str, str] | None:
+    if bad := [pair for pair in pairs if "=" not in pair]:
+        raise FlowError(f"Inputs look like NAME=VALUE, not {bad[0]!r}")
+    return dict(pair.split("=", 1) for pair in pairs) or None
+
+
+def _resume(args: argparse.Namespace) -> int:
+    """Continue a run with the options it was started with."""
+    if args.id is None:
+        unfinished = [run for run in load_all(args.home) if run.result != DONE and not run.running]
+        if not unfinished:
+            raise FlowError("No unfinished runs. See: fac list runs")
+        args.id = unfinished[0].run_id
+    directory = _run_directory(args.home, args.id)
+    if not (directory / LAUNCH).exists():
+        raise FlowError(f"{args.id!r} was started from Python: run that script again with run_id={args.id!r}")
+    launch = json.loads((directory / LAUNCH).read_text(encoding="utf-8"))
+    args.recipe, args.workspace, args.input, args.in_place = launch["recipe"], None, [], False
+    args.budget = args.budget if args.budget is not None else launch["budget"]
+    os.chdir(launch["cwd"])  # Recipes may contain relative paths.
+    print(f"Continuing {args.id}", file=sys.stderr)
+    return _run(args)
+
+
+def _run(args: argparse.Namespace) -> int:
+    flow = load_flow(args.recipe)
+    args.id = args.id or uuid4().hex[:8]
+    workspace, isolate = args.workspace, not args.in_place
+    check_name(args.id)
+    directory = args.home / "runs" / args.id
+    if earlier := load(directory):
+        if earlier.result == DONE:
+            raise FlowError(f"Run {args.id!r} has already finished. Use another --id to run it again.")
+        with (directory / "journal.jsonl").open(encoding="utf-8") as journal:
+            start = json.loads(journal.readline())
+        workspace, isolate = workspace or start["source"], isolate and start["isolate"]
+    run = flow.run(
+        _inputs(args.input),
+        workspace=workspace or ".",
+        run_id=args.id,
+        isolate=isolate,
+        budget_usd=args.budget,
+        home=args.home,
+        progress=not args.quiet,
+    )
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    file, _, name = args.recipe.rpartition(":") if not Path(args.recipe).exists() else (args.recipe, "", "")
+    recipe = f"{Path(file).expanduser().resolve()}{f':{name}' if name else ''}"
+    launch = {"recipe": recipe, "budget": args.budget, "cwd": str(Path.cwd())}
+    (directory / LAUNCH).write_text(json.dumps(launch), encoding="utf-8")
+    for name in (signal.SIGTERM, signal.SIGHUP):  # Stop as cleanly as with Ctrl-C.
+        signal.signal(name, lambda *_: signal.raise_signal(signal.SIGINT))
+    result = asyncio.run(run)
+    print(f"{result.status}  {result.branch or result.workspace}")
+    return 0 if result.status == DONE else 1
+
+
+def _watch(args: argparse.Namespace) -> int:
+    directory, console = _run_directory(args.home, args.id), Console(highlight=False)
+    if args.all:
+
+        def command(agent: str) -> list[str]:
+            base = [sys.executable, "-m", "mickro_factory", "--home", str(args.home), "watch"]
+            return [*base, "--id", directory.name, "--linger", "5", agent]
+
+        return follow_all(directory, command, console)
+    status = load(directory)
+    agent = args.agent or choose(status, console)
+    if agent is None:
+        return 1
+    if find(status, agent) is None:
+        names = ", ".join(row.name for _, row in status.walk())
+        raise FlowError(f"No agent named {agent!r} in {directory.name}. Agents: {names}")
+    return follow(directory, agent, console, linger=args.linger)
+
+
+def _list(args: argparse.Namespace) -> int:
+    console = Console(highlight=False)
+    if args.what == "runs":
+        show_runs(load_all(args.home), console)
+    else:
+        show_agents(load(_run_directory(args.home, args.id)), console)
+    return 0
+
+
+def _inbox(args: argparse.Namespace) -> int:
+    for ticket in pending(args.home):
+        request = ticket.request
+        print(shlex.join(["fac", "review", "--id", request.run_id, request.agent or request.path]))
+    return 0
+
+
+def _review(args: argparse.Namespace) -> int:
+    tickets = pending(args.home, args.id)
+    if args.agent:
+        tickets = [t for t in tickets if args.agent in (t.request.path, t.request.agent)]
+    if not tickets:
+        print("Nothing is waiting for you.", file=sys.stderr)
+        return 1
+
+    def closed(*_):
+        raise EOFError  # Closing the window must still end a sandboxed chat.
+
+    signal.signal(signal.SIGHUP, closed)
+    try:
+        return review(tickets[0])
+    except (EOFError, KeyboardInterrupt):
+        print("\nStill pending.")
+        return 1
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="fac", description="Run agent factories and look inside them.")
+    parser.add_argument("--home", type=Path, default=default_home(), help="where runs are stored")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+
+    def add(name: str, action, text: str) -> argparse.ArgumentParser:
+        command = commands.add_parser(name, help=text, description=text)
+        command.set_defaults(action=action)
+        return command
+
+    run = add("run", _run, "start a recipe, or continue an interrupted run")
+    run.add_argument("recipe", metavar="RECIPE.PY[:FLOW]")
+    run.add_argument("--id", help="name of the run (default: generated)")
+    run.add_argument("--workspace", type=Path, help="git repository to work on (default: here)")
+    run.add_argument("--input", action="append", default=[], metavar="NAME=VALUE")
+    run.add_argument("--budget", type=float, metavar="USD", help="stop starting agents after spending this")
+    run.add_argument("--in-place", action="store_true", help="work in the directory itself, without git isolation")
+    run.add_argument("--quiet", action="store_true", help="hide the progress display")
+
+    resume = add("resume", _resume, "continue an unfinished run where it stopped")
+    resume.add_argument("--id", help="run (default: the latest unfinished one)")
+    resume.add_argument("--budget", type=float, metavar="USD", help="new limit (default: as before)")
+    resume.add_argument("--quiet", action="store_true", help="hide the progress display")
+
+    listing = add("list", _list, "list runs, or the agents of a run")
+    listing.add_argument("what", choices=["runs", "agents"])
+    listing.add_argument("--id", help="run (default: the latest)")
+
+    watch = add("watch", _watch, "follow an agent live, or look back at what it did")
+    watch.add_argument("agent", nargs="?", help="name from `fac list agents`, or AGENT/STAGE")
+    watch.add_argument("--id", help="run (default: the latest)")
+    watch.add_argument("--all", action="store_true", help="open a terminal tab for each agent as it starts")
+    watch.add_argument("--linger", type=float, default=0, help=argparse.SUPPRESS)
+
+    add("inbox", _inbox, "list what is waiting for you")
+    answer = add("review", _review, "answer a request (default: the oldest)")
+    answer.add_argument("agent", nargs="?")
+    answer.add_argument("--id", help="run (default: all)")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    args.home = args.home.expanduser().resolve()
+    try:
+        return args.action(args)
+    except (FlowError, SandboxError, RunActive, ValueError) as exc:
+        print(f"fac: {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 130
