@@ -6,7 +6,7 @@ from .dsl import Each, Flow, FlowError, Loop, RunResult, Unit, each
 from .harness import Claude, Harness, Reply, Scripted, Turn
 from .models import Artifact, Outcome
 from .prompts import PromptTemplate
-from .sandbox import Docker, Host, Sandbox, SandboxError
+from .sandbox import Bubblewrap, Docker, Host, Podman, Sandbox, SandboxError, Seatbelt
 from .steps import Check, CheckInputs, Human, JsonFile, Merge, Pass, Step, TaskFile
 from .tasks import MarkdownTasks, Task, task_problems
 from .terminal import DefaultTerminal, Ghostty, NoTerminal, Terminal, TerminalError
@@ -14,6 +14,7 @@ from .terminal import DefaultTerminal, Ghostty, NoTerminal, Terminal, TerminalEr
 __all__ = [
     "Antigravity",
     "Artifact",
+    "Bubblewrap",
     "Check",
     "CheckInputs",
     "Claude",
@@ -34,12 +35,14 @@ __all__ = [
     "NoTerminal",
     "Outcome",
     "Pass",
+    "Podman",
     "PromptTemplate",
     "Reply",
     "RunResult",
     "Sandbox",
     "SandboxError",
     "Scripted",
+    "Seatbelt",
     "Step",
     "Task",
     "TaskFile",
