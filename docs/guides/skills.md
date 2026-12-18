@@ -24,7 +24,7 @@ factory = Flow(Code)
   yourself. They are added to the system prompt as "Use these skills when they apply: ...".
 - `hooks` takes Claude Code hook settings for this agent only, passed with `--settings`.
 
-[`examples/sdlc_plugin`](../../examples/sdlc_plugin) is a complete plugin; see
+[`examples/sdlc/plugin`](../../examples/sdlc/plugin) is a complete plugin; see
 [The SDLC recipe](sdlc.md). In a container, mount the plugin with `Docker(..., read_only=[PLUGIN])`, or
 put skills into a home directory that you pass as `home=` (it is copied into each conversation's
 home).

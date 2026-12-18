@@ -456,7 +456,7 @@ factory = Flow(Code * Check("tests", "pytest -q") * Review >> Polish)
 | Continues its conversation | yes | yes (`exec resume`) | yes (`--conversation`) |
 | Tokens | yes | yes | yes |
 | Dollars | yes, reported by Claude | with `price=(input, output)` | with `price=(input, output)` |
-| Interactive steps, `fac chat` | yes | yes | yes |
+| Interactive steps, chat in `fac review` | yes | yes | yes |
 | Permissions | `allowed_tools` | `sandbox` (read-only, workspace-write, ...) | `mode`, `allow=["command(git)"]` |
 | Extra instructions | `system_prompt` | `instructions` | `instructions` (put before the prompt) |
 
@@ -485,8 +485,8 @@ Stop a run any way you like: Ctrl‑C, closing the window, a crash or a reboot. 
 - finished steps aren't repeated;
 - interrupted agents continue their own conversation, and check what they'd already done;
 - no agent of the old run is left running;
-- network errors are retried; if you hit your Claude usage limit, the run pauses and tells you when the
-  limit resets.
+- network errors are retried; if you hit your usage limit, the run stops with `usage limit` and, for
+  Claude, tells you when the limit resets. Run `fac resume` then.
 
 An agent may have done something outside the workspace just before a crash, such as opening a pull
 request. Steps like that should check first.
@@ -500,7 +500,7 @@ confines each agent turn and each check instead. Pass one to `Flow(..., sandbox=
 | Sandbox | Runs on | Files it can change | Network | Setup |
 | --- | --- | --- | --- | --- |
 | `Host()` (default) | anywhere | anything you can | open | none |
-| `Docker(image)` | macOS, Linux, Windows | the workspace and its own home; sees nothing else | open, `"none"`, or a network you control | Docker, an image, a token |
+| `Docker(image)` | macOS, Linux | the workspace and its own home; sees nothing else | open, `"none"`, or a network you control | Docker, an image, a token |
 | `Podman(image)` | Linux; macOS with `podman machine` | as Docker | as Docker | Podman, an image, a token |
 | `Seatbelt()` | macOS | the workspace and its own home; your home folder is hidden | open, none, or a list of HTTPS hosts | nothing to install, a token |
 | `Bubblewrap()` | Linux | the workspace and its own home; your home folder is hidden | open or none | the `bubblewrap` package, a token |

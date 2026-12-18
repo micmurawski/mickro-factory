@@ -21,7 +21,7 @@ README is a short introduction that links here.
 - Titles say what the page helps with ("Split work into tasks"); reference pages are named after what
   they describe ("CLI").
 - Lines wrap at about 100 characters. Code blocks name their language (`python`, `sh`, `text`).
-- Use relative links within the docs, and relative links to source files (`../../examples/sdlc.py`).
+- Use relative links within the docs, and relative links to source files (`../../examples/sdlc/factory.py`).
 - Label commands that call models, and state what a page needs before it starts.
 - Every option, default and behaviour comes from the code, which wins over older text. When the code
   changes, update the reference page and the guide that covers it in the same commit.

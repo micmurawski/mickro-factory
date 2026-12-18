@@ -91,6 +91,7 @@ await Flow.run(inputs=None, *, workspace=".", run_id=None, isolate=True, budget_
 | `MarkdownTasks` | `MarkdownTasks(model=Task)`; calling it with text returns the tasks as dicts, or raises `ValueError` with one problem per line; `describe()` is the format told to the planner |
 | `task_problems` | `task_problems(tasks) -> list[str]`: empty list, duplicate ids, unknown dependencies, cycles |
 | `PromptTemplate` | `PromptTemplate(text)`; `fill(**values) -> str`, `names` |
+| `Prompts` | `Prompts(folder="prompts")`: the `*.md` files of a folder beside the recipe; `prompts.spec_review` or `prompts["spec-review"]` is `spec-review.md`; iterating gives the names; `folder` is the resolved path |
 
 ## Harnesses
 

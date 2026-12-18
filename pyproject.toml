@@ -47,3 +47,6 @@ pythonpath = ["src", "examples"]
 [tool.ruff]
 line-length = 120
 target-version = "py311"
+
+[tool.ruff.format]
+exclude = ["docs/**"]  # option listings in the docs align their comments

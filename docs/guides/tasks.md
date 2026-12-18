@@ -77,13 +77,11 @@ empty list. Headings inside code fences are ignored. The planner is told this fo
 Subclass `Task` and pass the model to both `TaskFile` and `each`:
 
 ```python
-from pydantic import Field
-
 from mickro_factory import Claude, Flow, Merge, Step, Task, TaskFile, each
 
 
 class SliceTask(Task):
-    interfaces: list[str] = Field(default_factory=list)
+    interfaces: tuple[str, ...] = ()
 
 
 Plan = Step("plan", Claude(), "Split SPEC.md into tasks.", outputs={"tasks": TaskFile("tasks.md", SliceTask)})
@@ -145,5 +143,5 @@ The planner decides how good the schedule is. Prompts that work well ask for:
   don't conflict;
 - risky and foundational work first.
 
-[`examples/sdlc.py`](../../examples/sdlc.py) has a planner prompt, a plan reviewer, and a `SliceTask`
+[`examples/sdlc/`](../../examples/sdlc) has a planner prompt, a plan reviewer, and a `SliceTask`
 with interfaces between tasks built at the same time; see [The SDLC recipe](sdlc.md).

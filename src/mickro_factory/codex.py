@@ -74,7 +74,7 @@ class Codex:
                   reports only tokens. Cached input is counted at the input price.
 
     Codex chooses its own conversation ids. The factory keeps a map in the room's home, so turns and
-    `fac chat` continue the right conversation. An interactive step's id is never seen; reopening it
+    chats in `fac review` continue the right conversation. An interactive step's id is never seen; reopening it
     uses `codex resume --last`, the newest interactive conversation started in the workspace.
 
     Tokens always count towards a token budget; dollars only with `price`. Files outside the

@@ -1,13 +1,20 @@
 # The SDLC recipe
 
-[`examples/sdlc.py`](../../examples/sdlc.py) is a ready-made recipe from an idea to reviewed, merged,
+[`examples/sdlc/`](../../examples/sdlc) is a ready-made recipe from an idea to reviewed, merged,
 documented code, built from proven prompts. You approve at each stage.
 
 ```sh
-fac run examples/sdlc.py --id shop --budget 30 --input idea="A shop for second-hand books"
+fac run examples/sdlc/factory.py --id shop --budget 30 --input idea="A shop for second-hand books"
 ```
 
 Run it in the repository you want to change. It calls Claude many times; set a budget.
+
+| File | What it holds |
+| --- | --- |
+| [`factory.py`](../../examples/sdlc/factory.py) | the steps and the line, in about 85 lines |
+| [`prompts/`](../../examples/sdlc/prompts) | one Markdown prompt per step, such as `spec-review.md` |
+| [`plugin/`](../../examples/sdlc/plugin) | the skills its agents use |
+| [`README.md`](../../examples/sdlc/README.md) | why each stage exists, and credits |
 
 ## Stages
 
@@ -31,21 +38,23 @@ If some tasks can't be finished, `help` asks you what to do.
 
 ## Adapt it
 
-Copy the file into your project and change the section marked `ENVIRONMENT` at the top:
+Copy the folder into your project and change the section marked `Your environment` at the top of
+`factory.py`:
 
 ```python
-CHECKS = {
-    "tests": "pytest -q",
-    "lint": "ruff check .",
-}
-TOOLS = ["Bash(pytest *)", "Bash(ruff *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git status *)"]
-CONCURRENCY = 3
+TESTS = "pytest -q"
+LINT = "ruff check ."
+COMMANDS = ["Bash(pytest *)", "Bash(ruff *)"]  # what builders may run, besides reading and editing
 ```
 
-- `CHECKS` judge every task, in order, and the whole change again; together they are the `verify`
+- `Tests` and `Lint` judge every task and the whole change again; together they are the `verify`
   command of each merge.
-- `TOOLS` are the commands builders may run. Reviewers get read-only tools.
-- `CONCURRENCY` is how many tasks run at once.
+- `COMMANDS` are the commands builders may run. Reviewers only read.
+- Each task runs with `concurrency=3`; change it in `Built`.
+
+To change what an agent is told, edit its file in `prompts/`; the recipe reads them with
+[`Prompts`](recipes.md#prompts-in-markdown-files) when it loads, so a missing prompt is an error before
+anything runs.
 
 Deployment and monitoring depend on where you run, so they are placeholders:
 
@@ -67,7 +76,7 @@ that tasks are small and testable, and that dependencies and interfaces agree.
 Its agents use skills by Matt Pocock (`grilling`, `tdd`, `codebase-design`, `diagnosing-bugs`,
 `code-review`, `pr`), Jesse Vincent (`verification-before-completion`) and Addy Osmani
 (`shipping-and-launch`). They come with the example as a plugin in
-[`examples/sdlc_plugin`](../../examples/sdlc_plugin), which each agent loads, so you install nothing.
-[`SOURCES.md`](../../examples/sdlc_plugin/SOURCES.md) lists their exact sources and licences.
+[`examples/sdlc/plugin`](../../examples/sdlc/plugin), which each agent loads, so you install nothing.
+[`SOURCES.md`](../../examples/sdlc/plugin/SOURCES.md) lists their exact sources and licences.
 
-With Docker, also mount the plugin: `Docker(..., read_only=[sdlc.PLUGIN])`.
+With Docker, also mount the plugin: `Docker(..., read_only=[PLUGIN])`.

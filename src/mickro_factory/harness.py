@@ -52,7 +52,7 @@ def priced(price: tuple[float, float] | None, tokens_in: int, tokens_out: int) -
 
 class Harness(Protocol):
     async def run(self, turn: Turn) -> Reply:
-        """Run one turn. Raise TransientError to have it retried, UsageLimitReached to pause the run.
+        """Run one turn. Raise TransientError to have it retried, UsageLimitReached to stop the run until `fac resume`.
 
         With turn.resume the conversation may still be unknown, if it was stopped very early.
         """

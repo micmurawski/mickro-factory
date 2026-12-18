@@ -26,14 +26,25 @@ fac check recipe.py --input idea="A todo app"
 ## Agents: Step
 
 ```python
-Step(name, harness, prompt, inputs=(), outputs={}, routes=(), interactive=False,
-     session="resume", repairs=2, timeout=3600, sandbox=None)
+Step(
+    name,
+    harness,
+    prompt,
+    inputs=(),
+    outputs={},
+    routes=(),
+    interactive=False,
+    session="resume",
+    repairs=2,
+    timeout=3600,
+    sandbox=None,
+)
 ```
 
 | Option | Meaning |
 | --- | --- |
 | `harness` | Who does the work: `Claude(...)`, `Codex(...)`, `Antigravity(...)` or `Scripted(...)`. |
-| `prompt` | Plain text. Use [`PromptTemplate`](#reusable-prompts) to fill in values. |
+| `prompt` | Plain text. Use [`PromptTemplate`](#reusable-prompts) to fill in values, or [`Prompts`](#prompts-in-markdown-files) for files. |
 | `inputs` | Names of artifacts the agent receives: run inputs, or outputs of earlier steps. |
 | `outputs` | `{name: "FILE"}` or `{name: JsonFile(...)}`: files the agent must write, relative to the workspace. |
 | `routes` | Extra outcomes the agent may choose, for `step - "name" >> ...`. |
@@ -130,7 +141,11 @@ Estimator = Step(
     Claude(),
     "Estimate the work in SPEC.md.",
     inputs=["spec"],
-    outputs={"estimate": JsonFile("estimate.json", Estimate, check=lambda e: [] if e.hours > 0 else ["hours must be positive"])},
+    outputs={
+        "estimate": JsonFile(
+            "estimate.json", Estimate, check=lambda e: [] if e.hours > 0 else ["hours must be positive"]
+        )
+    },
 )
 ```
 
@@ -185,6 +200,33 @@ factory = Flow(Security >> Style)
 Only `{name}` is a placeholder, so JSON and code can be pasted unchanged; `{{name}}` is a literal
 `{name}`. Common indentation and surrounding blank lines are removed. A missing or unknown name is a
 `ValueError`.
+
+## Prompts in Markdown files
+
+Long prompts read better as files. Put one Markdown file per prompt in a folder beside the recipe:
+
+```text
+factory.py
+prompts/
+  spec.md
+  spec-review.md
+```
+
+```python
+from mickro_factory import Claude, Flow, Prompts, Step
+
+prompts = Prompts("prompts")
+
+Spec = Step("spec", Claude(), prompts.spec, outputs={"spec": "SPEC.md"})
+Review = Step("spec-review", Claude(), prompts.spec_review, inputs=["spec"])
+
+factory = Flow(Spec * Review)
+```
+
+`prompts.spec_review` reads `spec-review.md` (`prompts["spec-review"]` works too). A relative folder is
+found beside the file that creates `Prompts`, so the recipe and its prompts move together. Every file is
+read when the recipe loads: a missing folder or prompt is a `FlowError` then, not halfway through a
+run. A prompt file can still use `PromptTemplate(prompts.review).fill(...)` for values.
 
 ## Mistakes caught before running
 
