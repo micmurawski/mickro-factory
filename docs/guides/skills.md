@@ -42,7 +42,7 @@ fac skill                      # show the library's and the skill's versions, an
 ```
 
 ```text
-mickro-factory 0.2.1, skill 0.2.1
+mickro-factory 0.3.0, skill 0.3.0
 Installed: 0.2.1 in /home/you/.claude/skills/mickro-factory
 ```
 
@@ -54,7 +54,7 @@ before running it.
 The skill is versioned with the library: its `SKILL.md` front matter has `metadata.version`, always
 the version of the package it came with. `fac skill` compares the installed copy with it and says
 when it is out of date; `fac skill install` replaces the whole directory with the packaged one,
-reporting the change (`0.2.0 -> 0.2.1`). The skill also tells Claude to compare its version with
+reporting the change (`0.2.1 -> 0.3.0`). The skill also tells Claude to compare its version with
 `fac --version`.
 
 `fac skill install` only replaces a directory that holds this skill (its `SKILL.md` says

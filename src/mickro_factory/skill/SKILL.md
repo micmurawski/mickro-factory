@@ -2,7 +2,7 @@
 name: mickro-factory
 description: Install the mickro-factory CLI (`fac`) and write and check recipes, the Python files that wire AI agents, checks and people into a software factory. Use when someone wants to install mickro-factory or fac, write or change a recipe or factory.py, wire Step, Check, Human, Merge or each into a Flow, or run, resume and watch a factory.
 metadata:
-  version: 0.2.1
+  version: 0.3.0
 ---
 
 # mickro-factory
@@ -11,7 +11,7 @@ mickro-factory turns a Python expression into a software factory: agents do the 
 people approve it, and work that isn't good enough goes back. A **recipe** is a Python file that defines
 one `Flow`; `fac` runs it.
 
-This skill matches mickro-factory 0.2.1 (see `version` above). If `fac --version` reports another
+This skill matches mickro-factory 0.3.0 (see `version` above). If `fac --version` reports another
 version, run `fac skill install` to get the skill that matches it.
 
 ## Install the CLI

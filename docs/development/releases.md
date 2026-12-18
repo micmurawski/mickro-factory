@@ -1,7 +1,7 @@
 # Package releases
 
 The `Release` workflow ([`.github/workflows/release.yml`](../../.github/workflows/release.yml)) publishes
-to PyPI when a version tag such as `v0.2.1` is pushed. It runs the whole `CI` workflow first, then
+to PyPI when a version tag such as `v0.3.0` is pushed. It runs the whole `CI` workflow first, then
 checks that the tag equals `v` plus the version in `pyproject.toml`, builds the wheel and source
 distribution, validates them with `twine check --strict`, and uploads them. Pushes to `main` and pull
 requests run `CI` only and never publish.
@@ -26,13 +26,13 @@ the checked build and uploads it; it does not check out or run project code.
 4. Tag that commit and push the tag:
 
 ```sh
-git tag -a v0.2.1 -m "mickro-factory 0.2.1"
-git push origin v0.2.1
+git tag -a v0.3.0 -m "mickro-factory 0.3.0"
+git push origin v0.3.0
 ```
 
-Replace `0.2.1` with the new version. If the tag and the version differ, the build fails before
+Replace `0.3.0` with the new version. If the tag and the version differ, the build fails before
 anything is uploaded. Optionally publish GitHub release notes for the tag with
-`gh release create v0.2.1 --verify-tag --generate-notes`; this does not affect PyPI.
+`gh release create v0.3.0 --verify-tag --generate-notes`; this does not affect PyPI.
 
 ## The skill is versioned with the library
 
