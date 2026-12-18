@@ -28,6 +28,8 @@ class AgentStatus(BaseModel):
     seconds: float = 0.0
     since: float | None = None  # when the current work started, if it is running
     cost: float = 0.0
+    tokens: int = 0
+    unpriced: bool = False  # some of its turns have no known price
     asking: bool = False
     request: str = ""  # the command that answers what it is asking
     needs: list[str] = []  # the tasks it depends on
@@ -57,7 +59,10 @@ class RunStatus(BaseModel):
     started: float
     updated: float
     spent: float = 0.0
+    tokens: int = 0
+    unpriced: bool = False
     budget: float | None = None
+    budget_tokens: int | None = None
     result: str | None = None
     agents: list[AgentStatus] = []
 
@@ -174,6 +179,8 @@ def _from_journal(directory: Path) -> RunStatus | None:
         started=path.stat().st_birthtime if hasattr(path.stat(), "st_birthtime") else path.stat().st_mtime,
         updated=path.stat().st_mtime,
         spent=sum(event["usd"] for event in events if event["kind"] == "cost"),
+        tokens=sum(event.get("tokens", 0) for event in events if event["kind"] == "cost"),
+        unpriced=any(not event.get("priced", True) for event in events if event["kind"] == "cost"),
         result=events[-1]["status"] if events[-1]["kind"] == "run_end" else None,
     )
 

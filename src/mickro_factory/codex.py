@@ -18,6 +18,7 @@ from .harness import (
     answer_schema,
     forget_conversation,
     parse_answer,
+    priced,
     recall_conversation,
     remember_conversation,
 )
@@ -69,12 +70,14 @@ class Codex:
     config        more `-c key=value` overrides of ~/.codex/config.toml, such as
                   {"sandbox_workspace_write.network_access": True} or {"model_reasoning_effort": "low"}
     extra_args    added to every command, interactive ones included
+    price         (input, output) in USD per million tokens, to count turns in dollars; Codex itself
+                  reports only tokens. Cached input is counted at the input price.
 
     Codex chooses its own conversation ids. The factory keeps a map in the room's home, so turns and
     `fac chat` continue the right conversation. An interactive step's id is never seen; reopening it
     uses `codex resume --last`, the newest interactive conversation started in the workspace.
 
-    Codex reports tokens, not money, so turns cost $0 as far as a budget is concerned. Files outside the
+    Tokens always count towards a token budget; dollars only with `price`. Files outside the
     workspace are readable in every Codex sandbox mode, so `turn.readable` needs no extra permission.
     """
 
@@ -84,6 +87,7 @@ class Codex:
     config: Mapping[str, Any] = field(default_factory=dict)
     extra_args: Sequence[str] = ()
     executable: str = "codex"
+    price: tuple[float, float] | None = None
 
     def _options(self, *, unattended: bool) -> list[str]:
         settings: dict[str, Any] = {"sandbox_mode": self.sandbox}
@@ -157,8 +161,9 @@ class Codex:
                 raise RuntimeError(f"codex exited with {result.code}: {detail}")
             return Reply(FAILED, feedback=f"codex: {detail or f'exit code {result.code}'}")
         usage = seen["usage"]
-        turn.report("note", f"Tokens: {usage.get('input_tokens', 0)} in, {usage.get('output_tokens', 0)} out")
+        tokens = int(usage.get("input_tokens") or 0), int(usage.get("output_tokens") or 0)
+        spent = {"tokens_in": tokens[0], "tokens_out": tokens[1], "cost_usd": priced(self.price, *tokens)}
         answer = parse_answer(seen["messages"][-1]) if seen["messages"] else None
         if answer is None:
-            return Reply(FAILED, feedback="codex: no structured result")
-        return Reply(**answer)
+            return Reply(FAILED, feedback="codex: no structured result", **spent)
+        return Reply(**answer, **spent)

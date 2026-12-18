@@ -173,6 +173,8 @@ def _resume(args: argparse.Namespace) -> int:
     launch = json.loads((directory / LAUNCH).read_text(encoding="utf-8"))
     args.recipe, args.workspace, args.input, args.in_place = launch["recipe"], None, [], False
     args.budget = args.budget if args.budget is not None else launch["budget"]
+    if args.budget_tokens is None:
+        args.budget_tokens = launch.get("budget_tokens")
     os.chdir(launch["cwd"])  # Recipes may contain relative paths.
     print(f"Continuing {args.id}", file=sys.stderr)
     return _run(args)
@@ -196,13 +198,14 @@ def _run(args: argparse.Namespace) -> int:
         run_id=args.id,
         isolate=isolate,
         budget_usd=args.budget,
+        budget_tokens=args.budget_tokens,
         home=args.home,
         progress=not args.quiet,
     )
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     file, _, name = args.recipe.rpartition(":") if not Path(args.recipe).exists() else (args.recipe, "", "")
     recipe = f"{Path(file).expanduser().resolve()}{f':{name}' if name else ''}"
-    launch = {"recipe": recipe, "budget": args.budget, "cwd": str(Path.cwd())}
+    launch = {"recipe": recipe, "budget": args.budget, "budget_tokens": args.budget_tokens, "cwd": str(Path.cwd())}
     (directory / LAUNCH).write_text(json.dumps(launch), encoding="utf-8")
     for name in (signal.SIGTERM, signal.SIGHUP):  # Stop as cleanly as with Ctrl-C.
         signal.signal(name, lambda *_: signal.raise_signal(signal.SIGINT))
@@ -294,12 +297,14 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--workspace", type=Path, help="git repository to work on (default: here)")
     run.add_argument("--input", action="append", default=[], metavar="NAME=VALUE")
     run.add_argument("--budget", type=float, metavar="USD", help="stop starting agents after spending this")
+    run.add_argument("--budget-tokens", type=int, metavar="N", help="stop starting agents after using this many tokens")
     run.add_argument("--in-place", action="store_true", help="work in the directory itself, without git isolation")
     run.add_argument("--quiet", action="store_true", help="hide the progress display")
 
     resume = add("resume", _resume, "continue an unfinished run where it stopped")
     resume.add_argument("--id", help="run (default: the latest unfinished one)")
     resume.add_argument("--budget", type=float, metavar="USD", help="new limit (default: as before)")
+    resume.add_argument("--budget-tokens", type=int, metavar="N", help="new token limit (default: as before)")
     resume.add_argument("--quiet", action="store_true", help="hide the progress display")
 
     listing = add("list", _list, "list runs, or the agents of a run")

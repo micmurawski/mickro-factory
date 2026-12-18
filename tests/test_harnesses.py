@@ -52,7 +52,8 @@ def test_codex_runs_and_resumes_its_own_conversation(tmp_path):
         model="m", instructions="Be brief.", config={"x.y": True}, executable=fake(tmp_path / "codex", CODEX_OK)
     )
     reply = asyncio.run(codex.run(make_turn(tmp_path, events=events)))
-    assert (reply.status, reply.summary, reply.cost_usd) == ("done", "pong", 0.0)
+    assert (reply.status, reply.summary, reply.cost_usd) == ("done", "pong", None)  # no price: dollars unknown
+    assert (reply.tokens_in, reply.tokens_out) == (15203, 21)
     first = args(tmp_path)
     assert first[0] == "exec" and first[-1] == "-" and (tmp_path / "stdin").read_text() == "hello"
     assert {'sandbox_mode="workspace-write"', 'approval_policy="never"', "x.y=true"} <= set(first)
@@ -124,7 +125,8 @@ def test_antigravity_runs_and_resumes_its_own_conversation(tmp_path):
         executable=fake(tmp_path / "agy", AGY_OK),
     )  # fmt: skip
     reply = asyncio.run(agy.run(make_turn(tmp_path, events=events)))
-    assert (reply.status, reply.summary, reply.cost_usd) == ("done", "pong", 0.0)
+    assert (reply.status, reply.summary, reply.cost_usd) == ("done", "pong", None)
+    assert (reply.tokens_in, reply.tokens_out) == (9721, 2292)
     first = args(tmp_path)
     assert first[0] == "--print" and first[1:3] == ["Be brief.", ""] and first[3] == "hello"
     assert first[first.index("--output-format") + 1] == "stream-json"
@@ -158,3 +160,21 @@ def test_antigravity_failures(tmp_path):
         asyncio.run(Antigravity(executable=fake(tmp_path / "agy", error % "connection reset", 1)).run(turn))
     reply = asyncio.run(Antigravity(executable=fake(tmp_path / "agy", error % "invalid model", 1)).run(turn))
     assert reply.status == "failed" and "invalid model" in reply.feedback
+
+
+def test_a_price_turns_tokens_into_dollars(tmp_path):
+    codex = Codex(price=(1.25, 10), executable=fake(tmp_path / "codex", CODEX_OK))
+    reply = asyncio.run(codex.run(make_turn(tmp_path)))
+    assert reply.cost_usd == pytest.approx((15203 * 1.25 + 21 * 10) / 1_000_000)
+    agy = Antigravity(price=(2, 8), executable=fake(tmp_path / "agy", AGY_OK))
+    assert asyncio.run(agy.run(make_turn(tmp_path))).cost_usd == pytest.approx((9721 * 2 + 2292 * 8) / 1_000_000)
+
+
+def test_a_dollar_budget_says_which_steps_it_cannot_count(tmp_path, capsys):
+    from mickro_factory import Flow, Step
+
+    flow = Flow(Step("code", Codex(), "Do it") >> Step("review", Codex(price=(1, 2)), "Check it"))
+    options = {"workspace": tmp_path, "isolate": False, "home": tmp_path / "home", "progress": False}
+    assert asyncio.run(flow.run(budget_usd=0, **options)).status == "budget"  # stops before any agent starts
+    err = capsys.readouterr().err
+    assert "Note: code report tokens, not dollars" in err and "review" not in err.split("Note:")[1].split(".")[0]

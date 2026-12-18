@@ -215,3 +215,22 @@ def test_resume_keeps_what_tasks_need_and_their_stages(go, tmp_path):
     after = load(directory).agents[0]
     assert after.tasks == before.tasks and after.concurrency == before.concurrency
     assert [task.outcome for task in after.tasks] == ["done", "done"]
+
+
+def test_money_shows_dollars_and_tokens():
+    from mickro_factory.harness import _claude_tokens
+    from mickro_factory.progress import limits, money
+
+    assert money(0.0) == "$0.00" and money(0.0, blank=True) == ""
+    assert money(0.42, 152_300) == "$0.42 · 152k tok"
+    assert money(0.42, 1_250_000, unpriced=True) == "$0.42+ · 1.2M tok"  # more was spent at an unknown price
+    assert money(0.0, 3_400, unpriced=True) == "3.4k tok"  # nothing priced: tokens only
+    assert limits(20, None) == " of $20.00" and limits(None, 2_000_000) == " of 2.0M tok" and limits(None, None) == ""
+    every_model = {"modelUsage": {"a": {"inputTokens": 2, "cacheReadInputTokens": 10, "outputTokens": 4},
+                                  "b": {"inputTokens": 1, "cacheCreationInputTokens": 5, "outputTokens": 1}},
+                   "usage": {"input_tokens": 2, "output_tokens": 4}}  # fmt: skip
+    assert _claude_tokens(every_model) == {"tokens_in": 18, "tokens_out": 5}
+    assert _claude_tokens({"usage": {"input_tokens": 2, "cache_read_input_tokens": 7, "output_tokens": 3}}) == {
+        "tokens_in": 9,
+        "tokens_out": 3,
+    }

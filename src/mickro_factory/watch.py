@@ -13,7 +13,7 @@ from rich.table import Table
 from rich.text import Text
 
 from .activity import ActivityReader, Entry
-from .progress import FINISHED, HELD, ICONS, RUNNING, STOPPED, WAITING, clean, clock
+from .progress import FINISHED, HELD, ICONS, RUNNING, STOPPED, WAITING, clean, clock, money
 from .status import AgentStatus, RunStatus, load
 from .terminal import DefaultTerminal, NoTerminal, TerminalError
 
@@ -152,7 +152,9 @@ def show_runs(runs: list[RunStatus], console: Console) -> None:
     for run in runs:
         style = {"done": "green", "running": "cyan", "waiting for you": "yellow"}.get(run.state, "red")
         started = time.strftime("%d %b %H:%M", time.localtime(run.started))
-        table.add_row(run.run_id, clean(run.flow), Text(run.state, style), started, f"${run.spent:.2f}")
+        table.add_row(
+            run.run_id, clean(run.flow), Text(run.state, style), started, money(run.spent, run.tokens, run.unpriced)
+        )
     console.print(table if runs else "No runs yet.")
 
 
@@ -173,6 +175,6 @@ def show_agents(status: RunStatus, console: Console) -> None:
             Text(clean(row.stage if row.state == RUNNING else row.detail), "dim"),
             f"{row.round[0]}/{row.round[1]}" if row.round else "",
             clock(row.seconds if stopped else row.elapsed) if row.elapsed or row.since else "",
-            f"${row.cost:.2f}" if row.cost else "",
+            money(row.cost, row.tokens, row.unpriced, blank=True),
         )
     console.print(table)

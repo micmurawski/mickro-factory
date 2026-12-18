@@ -18,6 +18,7 @@ from .harness import (
     answer_schema,
     forget_conversation,
     parse_answer,
+    priced,
     recall_conversation,
     remember_conversation,
 )
@@ -45,7 +46,8 @@ class Antigravity:
 
     agy chooses its own conversation ids; the factory keeps a map in the room's home. An interactive
     step's id is never seen; reopening it uses `agy --continue`, agy's most recent conversation.
-    agy reports tokens, not money, so turns cost $0 as far as a budget is concerned.
+    agy reports tokens, not money: tokens always count towards a token budget; dollars only with `price`,
+    (input, output) in USD per million tokens.
     """
 
     model: str | None = None
@@ -56,6 +58,7 @@ class Antigravity:
     settings: Mapping[str, Any] = field(default_factory=dict)
     extra_args: Sequence[str] = ()
     executable: str = "agy"
+    price: tuple[float, float] | None = None
 
     def _options(self, turn: Turn) -> list[str]:
         args = ["--mode", self.mode] if self.mode else []
@@ -156,11 +159,12 @@ class Antigravity:
                 raise RuntimeError(f"agy exited with {result.code}: {detail}")
             return Reply(FAILED, feedback=f"agy: {data.get('status')}: {detail}")
         usage = data.get("usage") or {}
-        turn.report("note", f"Tokens: {usage.get('input_tokens', 0)} in, {usage.get('output_tokens', 0)} out")
+        tokens = int(usage.get("input_tokens") or 0), int(usage.get("output_tokens") or 0)
+        spent = {"tokens_in": tokens[0], "tokens_out": tokens[1], "cost_usd": priced(self.price, *tokens)}
         answer = data.get("structured_output")
         answer = (
             parse_answer(json.dumps(answer)) if isinstance(answer, dict) else parse_answer(data.get("response", ""))
         )
         if answer is None:
-            return Reply(FAILED, feedback="agy: no structured result")
-        return Reply(**answer)
+            return Reply(FAILED, feedback="agy: no structured result", **spent)
+        return Reply(**answer, **spent)

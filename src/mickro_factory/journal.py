@@ -29,7 +29,9 @@ class Journal:
             raise RunActive(f"Run {directory.name} is already active in another process") from exc
         path = directory / "journal.jsonl"
         self.start: dict | None = None
-        self.spent = 0.0
+        self.spent = 0.0  # dollars, of the turns whose price is known
+        self.tokens = 0
+        self.unpriced = False  # some turns used tokens of an unknown price
         self._ended: dict[tuple[str, str], Outcome] = {}
         self._times: Counter[tuple[str, str]] = Counter()
         self._started: set[tuple[str, str]] = set()
@@ -57,6 +59,8 @@ class Journal:
             self._sessions[event["path"], event["cause"]] = event["id"]
         elif kind == "cost":
             self.spent += event["usd"]
+            self.tokens += event.get("tokens", 0)
+            self.unpriced = self.unpriced or not event.get("priced", True)
         elif kind in {"step_start", "step_end"}:
             key = event["path"], event["cause"]
             self._causes.add(event["cause"])

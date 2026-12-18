@@ -372,6 +372,7 @@ Run it with `python factory.py` in an empty folder.
 
 ```sh
 fac run factory.py --id shop --budget 20       # run it, with a cost limit in USD
+fac run factory.py --budget-tokens 5000000     # or a limit in tokens, or both
 fac run factory.py --input idea="A todo app"   # give the flow an input
 fac list runs                                  # what ran, and how it ended
 fac list agents --id shop                      # every agent of a run
@@ -383,7 +384,9 @@ fac review --id shop                           # answer it
 fac resume                                     # continue a run that stopped
 ```
 
-While it runs you see every step and task, its round, time and cost. Tasks are listed after the
+While it runs you see every step and task, its round, time and cost, such as `$0.42 · 152k tok`: dollars
+where the price is known, and tokens (everything the model read, cached or not, plus what it wrote). A
+`+`, as in `$0.42+`, means some turns used tokens of an unknown price. Tasks are listed after the
 tasks they need, with what they still wait for.
 
 `fac top` is an interactive viewer for a running or finished run: pick a task to see its goal,
@@ -418,7 +421,8 @@ factory = Flow(Code * Check("tests", "pytest -q") * Review >> Polish)
 | --- | --- | --- | --- |
 | Final status, summary, feedback | yes | yes (`--output-schema`) | yes (`--json-schema`) |
 | Continues its conversation | yes | yes (`exec resume`) | yes (`--conversation`) |
-| Cost counted in the budget | yes | no, tokens only | no, tokens only |
+| Tokens | yes | yes | yes |
+| Dollars | yes, reported by Claude | with `price=(input, output)` | with `price=(input, output)` |
 | Interactive steps, `fac chat` | yes | yes | yes |
 | Permissions | `allowed_tools` | `sandbox` (read-only, workspace-write, ...) | `mode`, `allow=["command(git)"]` |
 | Extra instructions | `system_prompt` | `instructions` | `instructions` (put before the prompt) |
@@ -426,7 +430,9 @@ factory = Flow(Code * Check("tests", "pytest -q") * Review >> Polish)
 Some things to know:
 
 - Log in first: `codex login`, or run `agy` once.
-- Codex and agy report tokens, not dollars, so a run's `budget` doesn't count their turns.
+- Codex and agy report tokens, not dollars. To see and budget their turns in dollars, give a price in
+  USD per million input and output tokens: `Codex(model="...", price=(1.25, 10.0))`. Without one, their
+  turns count towards a token budget but not a dollar budget, and `fac run` says so when it starts.
 - Unattended Codex turns never ask for approval: a command its sandbox refuses simply fails. Use
   `config={"sandbox_workspace_write.network_access": True}` to let commands reach the network.
 - A headless `agy` turn can't ask either: an action that needs approval is refused, and the agent goes
@@ -485,7 +491,7 @@ before you run it on your machine.
   `mkdir -p ~/.mickro-factory && cd ~/.mickro-factory && claude`, then choose "Yes" and type `/exit`.
 - **Where things are kept.** Runs live in `~/.mickro-factory/runs/<run-id>`. That includes prompts and
   agent output, which can contain private data. Worktrees and branches are kept until you remove them.
-- **The budget is approximate.** It's checked before each agent turn, so a run can go slightly over.
+- **Budgets are approximate.** They're checked before each agent turn, so a run can go slightly over.
 - **Agents need permission for commands.** `Claude` may edit files; list any commands it may run in
   `allowed_tools`, such as `["Bash(pytest *)"]`.
 - **Expressions are only plans.** `A >> B` on its own does nothing; pass it to `Flow(...)`, which also

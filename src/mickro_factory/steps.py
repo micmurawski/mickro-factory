@@ -244,7 +244,7 @@ class Step(Unit):
             )
             run.report(scope, "prompt", feedback or self.prompt)
             reply = await (self._converse(scope, turn, attempt) if self.interactive else self._run(scope, turn))
-            run.spend(scope, reply.cost_usd)
+            run.spend(scope, reply.cost_usd, reply.tokens_in + reply.tokens_out)
             if reply.status not in (*turn.outcomes, FAILED):
                 raise ValueError(f"{self.name} returned unknown status {reply.status!r}")
             artifacts, problems = _collect(run, scope, self.outputs) if reply.status == DONE else ({}, [])

@@ -350,7 +350,8 @@ class RunResult:
     directory: Path
     workspace: Path
     branch: str | None
-    cost_usd: float
+    cost_usd: float  # of the turns whose price is known
+    tokens: int = 0
 
 
 @dataclass(frozen=True, init=False)
@@ -505,6 +506,14 @@ class Flow(Unit):
     def to_mermaid(self) -> str:
         return "\n".join(["flowchart LR", *(f"    {line}" for line in self._graph("n"))]) + "\n"
 
+    def _unpriced(self) -> list[str]:
+        """Steps whose harness can have a price but has none."""
+        return [
+            unit.name
+            for unit in self.walk()
+            if hasattr(getattr(unit, "harness", None), "price") and unit.harness.price is None
+        ]
+
     def validate(self, inputs: Mapping[str, Any] | tuple[str, ...] = ()) -> dict[str, Any]:
         """Check wiring and artifacts without running. Returns the declared outputs by name."""
         specs: dict[str, Any] = {}
@@ -523,6 +532,7 @@ class Flow(Unit):
         run_id: str | None = None,
         isolate: bool = True,
         budget_usd: float | None = None,
+        budget_tokens: int | None = None,
         sandbox: Sandbox | None = None,
         terminal: Terminal | None = None,
         home: str | Path | None = None,
@@ -534,7 +544,9 @@ class Flow(Unit):
         worktree and your checkout is never touched. Artifacts, worktrees and the
         journal live in <home>/runs/<run_id>. `sandbox` applies to every agent and
         command that does not set its own. `progress` shows the run on stderr; without
-        it, only requests that wait for a person are printed.
+        it, only requests that wait for a person are printed. Budgets stop new agent turns
+        once the run has spent that many dollars or tokens; only turns of a known price count
+        towards dollars.
         """
         home = Path(home).expanduser().resolve() if home else default_home().resolve()
         run_id = run_id or uuid4().hex[:8]
@@ -593,8 +605,16 @@ class Flow(Unit):
             tree = directory / "worktrees" / "main" if isolate else source
             if isolate:
                 await git.add_worktree(source, tree, branch)
-            view = Progress(self, run_id, budget_usd=budget_usd, on=progress, directory=directory)
-            view.spent = journal.spent
+            view = Progress(
+                self, run_id, budget_usd=budget_usd, budget_tokens=budget_tokens, on=progress, directory=directory
+            )
+            view.spent, view.tokens, view.unpriced = journal.spent, journal.tokens, journal.unpriced
+            if budget_usd is not None and (unpriced := self._unpriced()):
+                print(
+                    f"Note: {', '.join(unpriced)} report tokens, not dollars, and do not count towards the"
+                    " dollar budget. Give the harness a price=(input, output) per million tokens, or a token budget.",
+                    file=sys.stderr,
+                )
             desk = Desk(home, directory / "reviews", terminal or DefaultTerminal, view)
             values = {name: Artifact(kind="value", value=value) for name, value in start["inputs"].items()}
             run = Run(
@@ -604,6 +624,7 @@ class Flow(Unit):
                 desk,
                 view,
                 budget_usd=budget_usd,
+                budget_tokens=budget_tokens,
                 specs=specs,
                 sandbox=sandbox,
                 repository=await git.common_dir(tree) if isolate else None,
@@ -619,7 +640,15 @@ class Flow(Unit):
                 view.finished(outcome)
                 run.activity.close()
             return RunResult(
-                run_id, outcome.status, outcome.feedback, outcome.artifacts, directory, tree, branch, journal.spent
+                run_id,
+                outcome.status,
+                outcome.feedback,
+                outcome.artifacts,
+                directory,
+                tree,
+                branch,
+                journal.spent,
+                journal.tokens,
             )
         finally:
             journal.close()

@@ -18,6 +18,7 @@ from mickro_factory import (
     task_problems,
 )
 from mickro_factory.journal import Journal
+from mickro_factory.status import load
 from mickro_factory.tasks import Task
 
 
@@ -148,6 +149,22 @@ def test_budget_stops_and_resumes(go):
     assert go(Flow(a >> b), budget_usd=1).status == "budget" and not agent.turns
     result = go(Flow(a >> b), budget_usd=5)
     assert result.status == "done" and result.cost_usd == 2
+
+
+def test_tokens_are_counted_and_can_be_budgeted(go, capsys):
+    priced, _ = step("priced", Reply("done", cost_usd=0.5, tokens_in=1000, tokens_out=200))
+    unpriced, _ = step("unpriced", Reply("done", tokens_in=3000, tokens_out=800))  # dollars unknown
+    last, agent = step("last")
+    flow = Flow(priced >> unpriced >> last)
+    assert go(flow, budget_tokens=4000).status == "budget" and not agent.turns
+    assert "5.0k of 4.0k tokens" in capsys.readouterr().err
+    result = go(flow, budget_tokens=10_000)
+    assert (result.status, result.cost_usd, result.tokens) == ("done", 0.5, 5000)
+    status = load(result.directory)
+    assert (status.spent, status.tokens, status.unpriced, status.budget_tokens) == (0.5, 5000, True, 10_000)
+    rows = {row.name: row for _, row in status.walk()}
+    assert (rows["priced"].tokens, rows["priced"].unpriced, rows["unpriced"].unpriced) == (1200, False, True)
+    assert "$0.50+ · 5.0k tok" in capsys.readouterr().err
 
 
 def test_missing_command_fails_instead_of_asking_for_changes(go):
