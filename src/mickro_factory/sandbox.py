@@ -175,6 +175,10 @@ class Launcher:
     leash: Leash
     agent: bool = False
 
+    def home(self) -> Path:
+        """Where processes in the sandbox find the room's home: Docker mounts it at its own HOME."""
+        return Path(getattr(self.sandbox, "HOME", None) or self.room.home)
+
     async def run(
         self, command: Sequence[str], *, stdin: str = "", timeout: float | None = None, on_line: OnLine | None = None
     ) -> Completed:

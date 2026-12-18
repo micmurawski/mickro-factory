@@ -66,10 +66,61 @@ _TRANSIENT_TEXT = re.compile(
 )
 
 
+# Said by Claude, Codex ("You've hit your usage limit") and Antigravity ("quota reached").
+_LIMIT_TEXT = re.compile(r"usage limit|hit your .*limit|quota (reached|exceeded|exhausted)", re.IGNORECASE)
+_KILLED = {137, 139, 143}
+
+
+def answer_schema(turn: Turn) -> dict:
+    """The JSON Schema of the final answer that ends a turn."""
+    return {
+        "type": "object",
+        "properties": {
+            "status": {"type": "string", "enum": list(turn.outcomes)},
+            "feedback": {"type": "string"},
+            "summary": {"type": "string"},
+        },
+        "required": ["status", "feedback", "summary"],
+        "additionalProperties": False,
+    }
+
+
+def parse_answer(text: str) -> dict | None:
+    """The final answer, if `text` is one."""
+    try:
+        answer = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(answer, dict) or not isinstance(answer.get("status"), str):
+        return None
+    return {key: str(answer.get(key) or "") for key in ("status", "feedback", "summary")}
+
+
+def _conversation_file(turn: Turn, harness: str) -> Path:
+    # The room's home is kept for as long as the conversation can be resumed.
+    return turn.launcher.room.home / ".mickro-factory" / f"{harness}-{turn.session_id}"
+
+
+def remember_conversation(turn: Turn, harness: str, conversation: str) -> None:
+    """For tools that choose their own conversation ids: map the factory's session id to theirs."""
+    path = _conversation_file(turn, harness)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(conversation)
+
+
+def recall_conversation(turn: Turn, harness: str) -> str | None:
+    path = _conversation_file(turn, harness)
+    return (path.read_text().strip() or None) if path.exists() else None
+
+
+def forget_conversation(turn: Turn, harness: str) -> None:
+    _conversation_file(turn, harness).unlink(missing_ok=True)
+
+
 def _brief(tool: str, arguments: Any) -> str:
     """A tool call on one line: its most telling argument, or all of them."""
     if isinstance(arguments, dict):
-        for key in ("command", "file_path", "pattern", "url", "query", "skill", "description"):
+        for key in ("command", "CommandLine", "file_path", "pattern", "url", "query", "skill", "description"):
             if isinstance(arguments.get(key), str):
                 return f"{tool}  {arguments[key]}"
     return f"{tool}  {json.dumps(arguments, ensure_ascii=False)}" if arguments else tool
@@ -136,17 +187,7 @@ class Claude:
         return [self.executable, *self._turn_options(turn), turn.prompt]
 
     async def run(self, turn: Turn) -> Reply:
-        schema = {
-            "type": "object",
-            "properties": {
-                "status": {"type": "string", "enum": list(turn.outcomes)},
-                "feedback": {"type": "string"},
-                "summary": {"type": "string"},
-            },
-            "required": ["status", "feedback", "summary"],
-            "additionalProperties": False,
-        }
-        options = ["--output-format", "stream-json", "--verbose", "--json-schema", json.dumps(schema)]
+        options = ["--output-format", "stream-json", "--verbose", "--json-schema", json.dumps(answer_schema(turn))]
         data: dict = {}
         limits: dict = {}
 
@@ -190,11 +231,11 @@ class Claude:
         detail = str(
             data.get("result") or (result.stderr or result.stdout).strip()[-500:] or f"exit code {result.code}"
         )
-        if limits.get("status") == "rejected" or re.search(r"usage limit|hit your .*limit", detail, re.IGNORECASE):
+        if limits.get("status") == "rejected" or _LIMIT_TEXT.search(detail):
             resets = limits.get("resetsAt")
             when = time.strftime(" It resets at %H:%M on %d %b.", time.localtime(resets)) if resets else ""
             raise UsageLimitReached(f"Claude: {detail}{when}")
-        killed = result.code in {137, 139, 143} and not data
+        killed = result.code in _KILLED and not data
         if killed or data.get("api_error_status") in _TRANSIENT_STATUS or _TRANSIENT_TEXT.search(detail):
             raise TransientError(f"claude: {detail}")
 
