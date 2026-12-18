@@ -18,6 +18,8 @@ factory = Flow(Plan >> each(Code * Check("tests", "pytest -q") * Merge(), over="
 
 "Plan, then for each task: code until the tests pass, then merge."
 
+**Documentation:** [docs/index.md](docs/index.md) has a tutorial, guides and a full reference.
+
 ```sh
 pipx install mickro-factory      # or: pip install mickro-factory
 fac skill install                # optional: teach Claude Code to write recipes

@@ -1,0 +1,40 @@
+# Examples
+
+## Runnable scripts
+
+Complete recipes and scripts in [`examples/`](../../examples). Those that use `Claude` make real model
+calls; set a budget.
+
+| File | What it does | Calls models |
+| --- | --- | --- |
+| [`sdlc.py`](../../examples/sdlc.py) | From an idea to reviewed, merged, documented code: interview, spec, plan, tasks, hardening, pull request, release. See [The SDLC recipe](../guides/sdlc.md). | yes |
+| [`software_factory.py`](../../examples/software_factory.py) | A whole factory with scripted agents, real git, checks, approvals and scheduling. | no |
+| [`fitness_coach.py`](../../examples/fitness_coach.py) | An interactive interview in a terminal window, then a plan; with `--env-file`, both agents run in Docker. | yes |
+
+```sh
+fac run examples/sdlc.py --id shop --budget 30 --input idea="A shop for second-hand books"
+python examples/software_factory.py            # approvals are answered automatically
+python examples/software_factory.py --human    # approve in a terminal window
+python examples/fitness_coach.py               # in ~/.mickro-factory/fitness, budget $2
+```
+
+## Recipes in the README
+
+The [README](../../README.md#examples) has thirteen short, complete recipes. Save one as `factory.py`
+and run it in a git repository with `fac run factory.py`.
+
+| Recipe | Shows | Guide |
+| --- | --- | --- |
+| 1. One agent | `Step`, `Flow`, the run's branch | [Your first factory](../start/first-factory.md) |
+| 2. One step after another | `>>`, `outputs`, `inputs` | [Write a recipe](../guides/recipes.md) |
+| 3. Work until it passes | `*` with a `Check` command, `.limit()` | [Write a recipe](../guides/recipes.md#judges-check) |
+| 4. A reviewer agent | a `Step` as reviewer, chained loops | [Concepts](../concepts.md#operators) |
+| 5. Checks written in Python | a `Check` function | [Write a recipe](../guides/recipes.md#judges-check) |
+| 6. You approve | `Human` | [Bring people into the loop](../guides/people.md) |
+| 7. Talk to an agent | `interactive=True` | [Bring people into the loop](../guides/people.md#talk-to-an-agent) |
+| 8. Choose a path | `routes`, `-` | [Write a recipe](../guides/recipes.md#choose-a-path-routes) |
+| 9. Many tasks at once | `TaskFile`, `each`, `Merge`, `tasks.md` | [Split work into tasks](../guides/tasks.md) |
+| 10. The whole factory | everything together | [Concepts](../concepts.md) |
+| 11. A complete SDLC | `examples/sdlc.py`, `Pass`, plugins | [The SDLC recipe](../guides/sdlc.md) |
+| 12. Reusable prompts | `PromptTemplate` | [Write a recipe](../guides/recipes.md#reusable-prompts) |
+| 13. Try it without agents | `Scripted`, `isolate=False` | [Test recipes without agents](../guides/testing.md) |

@@ -1,0 +1,127 @@
+# CLI
+
+```text
+fac [--home DIR] [--version] COMMAND      (also installed as: mickro-factory)
+```
+
+`--home` is where runs are stored: `$MICKRO_FACTORY_HOME`, else `~/.mickro-factory`. Commands that take
+`--id` without one use the most recently active run.
+
+| Command | Does |
+| --- | --- |
+| `run RECIPE.PY[:FLOW] [--id ID] [--workspace DIR] [--input NAME=VALUE …] [--budget USD] [--budget-tokens N] [--in-place] [--quiet]` | Start a recipe, or continue an interrupted run. |
+| `check RECIPE.PY[:FLOW] [--input NAME=VALUE …]` | Validate a recipe without running anything, and print its graph. |
+| `resume [--id ID] [--budget USD] [--budget-tokens N] [--quiet]` | Continue an unfinished run where it stopped. |
+| `list runs` | Every run: id, flow, state, start time and cost. |
+| `list agents [--id ID]` | Every step and task of a run: state, stage, round, time and cost. |
+| `watch [AGENT] [--id ID] [--all]` | Follow an agent live, or look back at what it did. |
+| `top [--id ID]` | See every task of a run and what it is doing, live or afterwards. Needs the `tui` extra. |
+| `inbox` | List what is waiting for you, as `fac review` commands. |
+| `review [AGENT] [--id ID]` | Answer a request: the oldest one, of all runs unless `--id` is given. |
+| `skill [install] [--project]` | Show, or install, the Claude Code skill for writing recipes. |
+
+Run any command with `--help` for its options. Errors print `fac: <message>` and exit with 2;
+Ctrl-C exits with 130.
+
+## fac run
+
+```text
+fac run RECIPE.PY[:FLOW] [--id ID] [--workspace DIR] [--input NAME=VALUE …]
+        [--budget USD] [--budget-tokens N] [--in-place] [--quiet]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `RECIPE.PY[:FLOW]` | The recipe file. It must define one top-level flow, or name one after `:`. The file is executed. |
+| `--id ID` | Name of the run (default: 8 random hex digits). An unfinished run with this id is continued; a finished one is an error. |
+| `--workspace DIR` | The git repository to work on (default: the current directory). It must be the repository's root, with at least one commit. |
+| `--input NAME=VALUE` | A run input, available to steps as the artifact `NAME`. Repeat for more. |
+| `--budget USD` | Stop starting agent turns after spending this many dollars. |
+| `--budget-tokens N` | Stop starting agent turns after using this many tokens. |
+| `--in-place` | Work in the directory itself, without git isolation. `each` with worktrees is not possible then. |
+| `--quiet` | Hide the progress display. Requests for a person are still printed. |
+
+It prints the run's status and branch (or workspace) on the last line, and exits 0 when the run ended
+`done`, 1 otherwise. SIGTERM and SIGHUP stop it as cleanly as Ctrl-C. It saves `launch.json` in the
+run directory for `fac resume`.
+
+## fac check
+
+```text
+fac check RECIPE.PY[:FLOW] [--input NAME=VALUE …]
+```
+
+Loads the recipe and calls `Flow.validate` with the inputs' names, then prints the graph as a Mermaid
+flowchart on stdout and `<flow>: ok` on stderr. Without `--input`, a step that needs a run input is an
+error, as it would be for `fac run`.
+
+## fac resume
+
+```text
+fac resume [--id ID] [--budget USD] [--budget-tokens N] [--quiet]
+```
+
+Continues a run with the recipe, working directory and limits from its `launch.json`. Without `--id`,
+the most recent run that is neither finished nor running. New `--budget` or `--budget-tokens` values
+replace the old ones. A run started from Python has no `launch.json`: run that script again with the
+same `run_id`.
+
+## fac list
+
+```text
+fac list runs
+fac list agents [--id ID]
+```
+
+Run states: `running`, `waiting for you`, `interrupted`, or how the run ended (`done`, `failed`,
+`budget`, ...). Agent states: `waiting`, `running`, `done`, `stopped`, `blocked` (a task held by a
+dependency), `waiting for you`, or `interrupted`.
+
+## fac watch
+
+```text
+fac watch [AGENT] [--id ID] [--all]
+```
+
+`AGENT` is a name from `fac list agents`, or `AGENT/STAGE` for one stage of it. Without it, `fac watch`
+asks which. It prints the agent's recorded activity, then follows it until it ends. `--all` opens a
+terminal tab for each agent as it starts, until the run ends or Ctrl-C; it needs Ghostty on macOS.
+
+## fac top
+
+```text
+fac top [--id ID]
+```
+
+An interactive viewer; keys are listed in [Watch a run](../guides/watching.md#browse-a-run-fac-top).
+Without Textual installed it prints how to install it, and exits 1.
+
+## fac inbox and fac review
+
+```text
+fac inbox
+fac review [AGENT] [--id ID]
+```
+
+`fac inbox` prints one `fac review --id RUN AGENT` line per pending request, oldest first.
+`fac review` answers the oldest pending request, of one run with `--id`, of one agent with `AGENT` (a
+name or a step path). It exits 1 when nothing is waiting, or when you choose to decide later. The
+choices are in [Bring people into the loop](../guides/people.md).
+
+## fac skill
+
+```text
+fac skill [install] [--project]
+```
+
+Without `install`, prints the library's version, the packaged skill's version, and whether the
+installed copy is missing, current or out of date. `install` copies the skill into
+`~/.claude/skills/mickro-factory`, or with `--project` into `./.claude/skills/mickro-factory`,
+replacing an older copy. See [Give agents skills](../guides/skills.md#the-mickro-factory-skill).
+
+## Environment
+
+| Variable | Meaning |
+| --- | --- |
+| `MICKRO_FACTORY_HOME` | Default for `--home`. |
+| `PAGER` | Used by `fac review` to view files (default `less`). |
