@@ -5,7 +5,7 @@ from .codex import Codex
 from .dsl import Each, Flow, FlowError, Loop, RunResult, Unit, each
 from .harness import Claude, Harness, Reply, Scripted, Turn
 from .models import Artifact, Outcome
-from .prompts import PromptTemplate
+from .prompts import Prompts, PromptTemplate
 from .sandbox import Bubblewrap, Docker, Host, Podman, Sandbox, SandboxError, Seatbelt
 from .steps import Check, CheckInputs, Human, JsonFile, Merge, Pass, Step, TaskFile
 from .tasks import MarkdownTasks, Task, task_problems
@@ -37,6 +37,7 @@ __all__ = [
     "Pass",
     "Podman",
     "PromptTemplate",
+    "Prompts",
     "Reply",
     "RunResult",
     "Sandbox",
