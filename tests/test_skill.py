@@ -1,0 +1,77 @@
+import re
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from mickro_factory import skill
+from mickro_factory.cli import main
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_the_skill_has_the_version_of_the_library():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    text = (skill.SOURCE / "SKILL.md").read_text()
+    assert re.match(r"---\nname: mickro-factory\ndescription: .+\n", text)
+    assert skill.skill_version(skill.SOURCE) == project["version"]
+    assert f"mickro-factory {project['version']}" in text  # the body says so too
+
+
+def test_the_skill_is_packaged():
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["setuptools"]["package-data"]
+    files = {path.relative_to(skill.SOURCE.parent).as_posix() for path in skill.SOURCE.rglob("*") if path.is_file()}
+    patterns = data["mickro_factory"]
+    assert all(any(Path(name).match(pattern) for pattern in patterns) for name in files), files
+
+
+def test_install_updates_and_reports_versions(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    destination = tmp_path / ".claude" / "skills" / "mickro-factory"
+    current = skill.skill_version(skill.SOURCE)
+
+    assert main(["skill"]) == 0
+    assert "Not installed" in capsys.readouterr().out
+
+    destination.mkdir(parents=True)
+    old = (skill.SOURCE / "SKILL.md").read_text().replace(f"version: {current}", "version: 0.0.1")
+    (destination / "SKILL.md").write_text(old)
+    (destination / "stale.md").write_text("from an older version")
+    assert main(["skill"]) == 0
+    assert "out of date" in capsys.readouterr().out
+
+    assert main(["skill", "install"]) == 0
+    assert f"0.0.1 -> {current}" in capsys.readouterr().out
+    assert skill.skill_version(destination) == current
+    assert not (destination / "stale.md").exists()
+
+
+def test_install_leaves_other_folders_alone(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    mine = tmp_path / ".claude" / "skills" / "mickro-factory"
+    mine.mkdir(parents=True)
+    (mine / "SKILL.md").write_text("---\nname: something-else\n---\n")
+    assert main(["skill", "install", "--project"]) == 2
+    assert "holds something else" in capsys.readouterr().err
+    assert (mine / "SKILL.md").read_text().startswith("---\nname: something-else")
+
+
+def test_check_validates_without_running(tmp_path, capsys):
+    (tmp_path / "recipe.py").write_text(
+        "from mickro_factory import Check, Flow, Step, Scripted, Reply\n"
+        "work = Step('work', Scripted(lambda turn: Reply('done')), 'Do it', inputs=['idea'])\n"
+        "factory = Flow(work >> Check('gate', 'false'), name='demo')\n"
+    )
+    home = str(tmp_path / "home")
+    assert main(["--home", home, "check", str(tmp_path / "recipe.py"), "--input", "idea=x"]) == 0
+    out, err = capsys.readouterr()
+    assert "flowchart" in out and "demo: ok" in err
+    assert not (tmp_path / "home").exists()  # nothing ran
+    assert main(["--home", home, "check", str(tmp_path / "recipe.py")]) == 2
+    assert "idea" in capsys.readouterr().err
+
+
+def test_version_flag(capsys):
+    with pytest.raises(SystemExit):
+        main(["--version"])
+    assert capsys.readouterr().out.startswith("fac ")

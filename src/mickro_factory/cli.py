@@ -22,6 +22,7 @@ from .models import BLOCKED, DONE, REVISE
 from .recipe import load_flow
 from .review import Ticket, default_home, pending
 from .sandbox import SandboxError
+from .skill import install, library_version, skill_version, target
 from .status import load, load_all
 from .watch import choose, find, follow, follow_all, show_agents, show_runs
 
@@ -243,6 +244,33 @@ def _top(args: argparse.Namespace) -> int:
     return 0
 
 
+def _check(args: argparse.Namespace) -> int:
+    """Validate a recipe without running anything."""
+    flow = load_flow(args.recipe)
+    flow.validate(_inputs(args.input) or ())
+    print(flow.to_mermaid())
+    print(f"{flow.name}: ok", file=sys.stderr)
+    return 0
+
+
+def _skill(args: argparse.Namespace) -> int:
+    destination, packaged = target(args.project), skill_version(Path(__file__).parent / "skill")
+    installed = skill_version(destination)
+    if args.do == "install":
+        before, after = install(destination)
+        change = f"{before} -> {after}" if before and before != after else after
+        print(f"Installed the mickro-factory skill {change} in {destination}")
+        return 0
+    print(f"mickro-factory {library_version()}, skill {packaged}")
+    if installed is None:
+        print(f"Not installed in {destination}. Install it with: fac skill install{' --project' * args.project}")
+    elif installed != packaged:
+        print(f"Installed: {installed} in {destination}, out of date. Update it with: fac skill install")
+    else:
+        print(f"Installed: {installed} in {destination}")
+    return 0
+
+
 def _list(args: argparse.Namespace) -> int:
     console = Console(highlight=False)
     if args.what == "runs":
@@ -281,6 +309,7 @@ def _review(args: argparse.Namespace) -> int:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="fac", description="Run agent factories and look inside them.")
     parser.add_argument("--home", type=Path, default=default_home(), help="where runs are stored")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {library_version()}")
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
     def add(name: str, action, text: str) -> argparse.ArgumentParser:
@@ -296,6 +325,10 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--budget", type=float, metavar="USD", help="stop starting agents after spending this")
     run.add_argument("--in-place", action="store_true", help="work in the directory itself, without git isolation")
     run.add_argument("--quiet", action="store_true", help="hide the progress display")
+
+    check = add("check", _check, "validate a recipe without running anything, and show its graph")
+    check.add_argument("recipe", metavar="RECIPE.PY[:FLOW]")
+    check.add_argument("--input", action="append", default=[], metavar="NAME=VALUE")
 
     resume = add("resume", _resume, "continue an unfinished run where it stopped")
     resume.add_argument("--id", help="run (default: the latest unfinished one)")
@@ -316,6 +349,10 @@ def _parser() -> argparse.ArgumentParser:
     top.add_argument("--id", help="run (default: the latest)")
 
     add("inbox", _inbox, "list what is waiting for you")
+    skill = add("skill", _skill, "show or install the Claude Code skill for writing recipes")
+    skill.add_argument("do", nargs="?", choices=["install"], metavar="install")
+    skill.add_argument("--project", action="store_true", help="this project's .claude/skills, not your own")
+
     answer = add("review", _review, "answer a request (default: the oldest)")
     answer.add_argument("agent", nargs="?")
     answer.add_argument("--id", help="run (default: all)")

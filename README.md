@@ -19,11 +19,18 @@ factory = Flow(Plan >> each(Code * Check("tests", "pytest -q") * Merge(), over="
 "Plan, then for each task: code until the tests pass, then merge."
 
 ```sh
-pip install mickro-factory
+pipx install mickro-factory      # or: pip install mickro-factory
+fac skill install                # optional: teach Claude Code to write recipes
 ```
 
 You need Python 3.11+, git, macOS or Linux, and [Claude Code](https://claude.com/claude-code) for the
 `Claude` agents. This is an early version, so the API may still change.
+
+`fac skill install` copies the `mickro-factory` skill into `~/.claude/skills` (`--project` for this
+project's `.claude/skills`). Then you can ask Claude Code to "write a recipe that..." and it knows the
+building blocks, the usual mistakes, and to check the recipe before running it. The skill is versioned
+with the library: `fac skill` tells you when the installed copy is out of date, and `fac skill install`
+updates it.
 
 ## The building blocks
 
@@ -371,6 +378,7 @@ Run it with `python factory.py` in an empty folder.
 ## Running a factory
 
 ```sh
+fac check factory.py                           # validate it and show its graph, without running anything
 fac run factory.py --id shop --budget 20       # run it, with a cost limit in USD
 fac run factory.py --input idea="A todo app"   # give the flow an input
 fac list runs                                  # what ran, and how it ended
