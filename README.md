@@ -380,6 +380,7 @@ Run it with `python factory.py` in an empty folder.
 ```sh
 fac check factory.py                           # validate it and show its graph, without running anything
 fac run factory.py --id shop --budget 20       # run it, with a cost limit in USD
+fac run factory.py --budget-tokens 5000000     # or a limit in tokens, or both
 fac run factory.py --input idea="A todo app"   # give the flow an input
 fac list runs                                  # what ran, and how it ended
 fac list agents --id shop                      # every agent of a run
@@ -391,7 +392,9 @@ fac review --id shop                           # answer it
 fac resume                                     # continue a run that stopped
 ```
 
-While it runs you see every step and task, its round, time and cost. Tasks are listed after the
+While it runs you see every step and task, its round, time and cost, such as `$0.42 · 152k tok`: dollars
+where the price is known, and tokens (everything the model read, cached or not, plus what it wrote). A
+`+`, as in `$0.42+`, means some turns used tokens of an unknown price. Tasks are listed after the
 tasks they need, with what they still wait for.
 
 `fac top` is an interactive viewer for a running or finished run: pick a task to see its goal,
@@ -405,6 +408,50 @@ From Python:
 result = await factory.run({"idea": "A todo app"}, workspace="path/to/repo", budget_usd=20)
 print(result.status, result.branch)
 ```
+
+## Other agents: Codex and Antigravity
+
+`Claude` is one harness among three. `Codex` runs OpenAI's [Codex CLI](https://developers.openai.com/codex)
+(`codex exec`), and `Antigravity` runs Google's [Antigravity CLI](https://antigravity.google/docs/cli/headless)
+(`agy -p`). Mix them freely, for example one agent writes and another reviews:
+
+```python
+from mickro_factory import Antigravity, Check, Claude, Codex, Flow, Step
+
+Code = Step("code", Codex(config={"model_reasoning_effort": "medium"}), "Add a --verbose flag to cli.py.")
+Review = Step("review", Antigravity(allow=["command(pytest)"]), "Review the change strictly.")
+Polish = Step("polish", Claude(), "Tidy the docstrings you touched.")
+
+factory = Flow(Code * Check("tests", "pytest -q") * Review >> Polish)
+```
+
+| | `Claude` | `Codex` | `Antigravity` |
+| --- | --- | --- | --- |
+| Final status, summary, feedback | yes | yes (`--output-schema`) | yes (`--json-schema`) |
+| Continues its conversation | yes | yes (`exec resume`) | yes (`--conversation`) |
+| Tokens | yes | yes | yes |
+| Dollars | yes, reported by Claude | with `price=(input, output)` | with `price=(input, output)` |
+| Interactive steps, `fac chat` | yes | yes | yes |
+| Permissions | `allowed_tools` | `sandbox` (read-only, workspace-write, ...) | `mode`, `allow=["command(git)"]` |
+| Extra instructions | `system_prompt` | `instructions` | `instructions` (put before the prompt) |
+
+Some things to know:
+
+- Log in first: `codex login`, or run `agy` once.
+- Codex and agy report tokens, not dollars. To see and budget their turns in dollars, give a price in
+  USD per million input and output tokens: `Codex(model="...", price=(1.25, 10.0))`. Without one, their
+  turns count towards a token budget but not a dollar budget, and `fac run` says so when it starts.
+- Unattended Codex turns never ask for approval: a command its sandbox refuses simply fails. Use
+  `config={"sandbox_workspace_write.network_access": True}` to let commands reach the network.
+- A headless `agy` turn can't ask either: an action that needs approval is refused, and the agent goes
+  on. Allow commands with rules like `command(pytest)`.
+- After an interactive step, reopening the conversation uses `codex resume --last` or
+  `agy --continue`, because these tools choose their own conversation ids.
+- In Docker, the image must contain the tool (for Codex, `npm install -g @openai/codex`) and the
+  `env_file` its login, such as `CODEX_API_KEY=...`. Codex's own sandbox may not work inside a
+  container; the container is the sandbox then, so use `Codex(sandbox="danger-full-access")`. The image
+  in `docker/` has only Claude Code, and agy has no documented way to log in from a file or variable
+  except Google Cloud credentials.
 
 ## When things go wrong
 
@@ -452,12 +499,13 @@ before you run it on your machine.
   `mkdir -p ~/.mickro-factory && cd ~/.mickro-factory && claude`, then choose "Yes" and type `/exit`.
 - **Where things are kept.** Runs live in `~/.mickro-factory/runs/<run-id>`. That includes prompts and
   agent output, which can contain private data. Worktrees and branches are kept until you remove them.
-- **The budget is approximate.** It's checked before each agent turn, so a run can go slightly over.
+- **Budgets are approximate.** They're checked before each agent turn, so a run can go slightly over.
 - **Agents need permission for commands.** `Claude` may edit files; list any commands it may run in
   `allowed_tools`, such as `["Bash(pytest *)"]`.
 - **Expressions are only plans.** `A >> B` on its own does nothing; pass it to `Flow(...)`, which also
   rejects mistakes such as a missing input before anything runs.
-- **Other agents.** `Claude` is built in. To use another tool, implement the `Harness` protocol.
+- **Other agents.** `Claude`, `Codex` and `Antigravity` are built in. To use another tool, implement
+  the `Harness` protocol.
 
 ## License
 

@@ -14,7 +14,7 @@ from .activity import ActivityLog, Kind
 from .journal import Journal
 from .models import FAILED, Artifact, BudgetExceeded, Outcome, RunStopped, digest, slug
 from .process import Leash
-from .progress import Progress
+from .progress import Progress, tokens
 from .review import Desk
 from .sandbox import Host, Launcher, Room, Sandbox
 
@@ -29,6 +29,7 @@ class Run:
         progress: Progress,
         *,
         budget_usd: float | None = None,
+        budget_tokens: int | None = None,
         specs: dict | None = None,
         sandbox: Sandbox | None = None,
         repository: Path | None = None,
@@ -40,6 +41,7 @@ class Run:
         self.progress = progress
         self.activity = ActivityLog(directory / "activity.jsonl")
         self.budget_usd = budget_usd
+        self.budget_tokens = budget_tokens
         self.specs = specs or {}  # artifact name -> declared output, for re-reading after a review
         self.sandbox = sandbox or Host()  # for units that do not choose one
         self.repository = repository  # .git directory shared by all worktrees
@@ -53,15 +55,18 @@ class Run:
     def check_budget(self) -> None:
         if self.budget_usd is not None and self.journal.spent >= self.budget_usd:
             raise BudgetExceeded(f"Spent ${self.journal.spent:.2f} of ${self.budget_usd:.2f}")
+        if self.budget_tokens is not None and self.journal.tokens >= self.budget_tokens:
+            raise BudgetExceeded(f"Used {tokens(self.journal.tokens)} of {tokens(self.budget_tokens)} tokens")
 
     def report(self, scope: Scope, kind: Kind, text: str = "") -> None:
         agent, stage = self.progress.where(scope.path)
         self.activity.add(agent, stage, scope.path, kind, text)
 
-    def spend(self, scope: Scope, usd: float) -> None:
-        if usd:
-            self.journal.emit("cost", path=scope.path, usd=usd)
-            self.progress.cost(scope.path, usd)
+    def spend(self, scope: Scope, usd: float | None, used: int = 0) -> None:
+        """Count a turn: dollars when its price is known (usd is None when it is not), and tokens."""
+        if usd or used:
+            self.journal.emit("cost", path=scope.path, usd=usd or 0.0, tokens=used, priced=usd is not None)
+            self.progress.cost(scope.path, usd or 0.0, used, priced=usd is not None)
 
     async def record(self, scope: Scope, work: Callable[[], Awaitable[Outcome]]) -> Outcome:
         """Replay a finished step, or do it and record how it ended."""

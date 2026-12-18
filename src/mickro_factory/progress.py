@@ -53,6 +53,29 @@ def headline(feedback: str) -> str:
     return clean(lines[-1] if len(lines) > 1 and re.search(r"` exited with \d+:$", lines[0]) else feedback)
 
 
+def tokens(count: int) -> str:
+    """152k, 1.2M: tokens at a glance."""
+    if count < 1000:
+        return str(count)
+    if count < 1_000_000:
+        return f"{count / 1000:.0f}k" if count >= 10_000 else f"{count / 1000:.1f}k"
+    return f"{count / 1_000_000:.1f}M"
+
+
+def money(usd: float, used: int = 0, unpriced: bool = False, *, blank: bool = False) -> str:
+    """$0.42 · 152k tok. A + means more was spent at an unknown price. Blank, if asked, when nothing was."""
+    if blank and not usd and not used:
+        return ""
+    parts = [f"${usd:.2f}{'+' if unpriced else ''}"] if usd or not unpriced else []
+    return " · ".join([*parts, *([f"{tokens(used)} tok"] if used else [])])
+
+
+def limits(usd: float | None, used: int | None) -> str:
+    """of $20.00 · 2.0M tok"""
+    parts = [*([f"${usd:.2f}"] if usd is not None else []), *([f"{tokens(used)} tok"] if used is not None else [])]
+    return f" of {' · '.join(parts)}" if parts else ""
+
+
 def clock(seconds: float) -> str:
     minutes, seconds = divmod(int(seconds), 60)
     hours, minutes = divmod(minutes, 60)
@@ -90,6 +113,8 @@ class Row:
     started: float | None = None
     elapsed: float = 0.0
     cost: float = 0.0
+    tokens: int = 0
+    unpriced: bool = False
     live: bool = False  # did something now, rather than only replaying an earlier run
     needs: tuple[str, ...] = ()
     tasks: dict[str, Row] = field(default_factory=dict)
@@ -141,6 +166,7 @@ class Progress:
         run_id: str,
         *,
         budget_usd: float | None = None,
+        budget_tokens: int | None = None,
         on: bool = True,
         console: Console | None = None,
         directory: Path | None = None,
@@ -152,7 +178,10 @@ class Progress:
         self.flow = flow
         self.run_id = run_id
         self.budget_usd = budget_usd
+        self.budget_tokens = budget_tokens
         self.spent = 0.0
+        self.tokens = 0
+        self.unpriced = False
         self.roots = {name: Row(_title(unit), unit, stages=_stages(unit)) for name, unit in flow.units.items()}
         for name, row in self.roots.items():
             row.detail = self._condition(name)
@@ -207,7 +236,10 @@ class Progress:
             started=self._began,
             updated=time.time(),
             spent=self.spent,
+            tokens=self.tokens,
+            unpriced=self.unpriced,
             budget=self.budget_usd,
+            budget_tokens=self.budget_tokens,
             result=self._result.status if self._result else None,
             agents=[self._status(row) for row in self.roots.values()],
         ).save(self._directory)
@@ -224,6 +256,8 @@ class Progress:
             seconds=row.seconds,
             since=time.time() if row.started is not None else None,
             cost=row.cost,
+            tokens=row.tokens,
+            unpriced=row.unpriced,
             asking=self._is_asking(row),
             request=request,
             needs=list(row.needs),
@@ -315,10 +349,14 @@ class Progress:
         self._save()
         self.log("⊘", row.name, row.detail, style="red")
 
-    def cost(self, path: str, usd: float) -> None:
+    def cost(self, path: str, usd: float, used: int = 0, *, priced: bool = True) -> None:
         self.spent += usd
+        self.tokens += used
+        self.unpriced = self.unpriced or not priced
         if row := self._find(path):
             row.cost += usd
+            row.tokens += used
+            row.unpriced = row.unpriced or not priced
         self._save()
 
     def asking(self, path: str, command: str) -> None:
@@ -382,13 +420,15 @@ class Progress:
             row.reason = reason
             said = clean(f"{outcome.status}: {reason}" if reason else outcome.status)
         if row.live:
-            extra = clock(row.seconds) + (f"  ${row.cost:.2f}" if row.cost else "")
+            spent = money(row.cost, row.tokens, row.unpriced, blank=True)
+            extra = clock(row.seconds) + (f"  {spent}" if spent else "")
             ok = outcome.status == DONE
             self.log("✓" if ok else "✗", row.name, said, style="green" if ok else "red", extra=extra)
 
     def _restore(self, row: Row, before: AgentStatus) -> None:
         """Keep the figures of work that an earlier attempt did."""
         row.elapsed, row.cost, row.peak, row.stage = before.seconds, before.cost, before.round, before.stage
+        row.tokens, row.unpriced = before.tokens, before.unpriced
         row.began, row.ended = before.began or row.began, before.ended or row.ended
         row.concurrency = before.concurrency or row.concurrency
         row.tasks = {}
@@ -499,7 +539,8 @@ class Progress:
         if outcome is None:
             text = Text.assemble(("✗ interrupted", "red"))
         elif outcome.status == DONE:
-            return Text.assemble(("✓ done", "bold green"), f"  {clock(self._total())}  ${self.spent:.2f}")
+            spent = money(self.spent, self.tokens, self.unpriced)
+            return Text.assemble(("✓ done", "bold green"), f"  {clock(self._total())}  {spent}")
         else:
             text = Text.assemble((f"✗ {outcome.status}", "bold red"), f"  {clean(outcome.feedback)}")
             text.truncate(WIDTH * 2, overflow="ellipsis")
@@ -514,10 +555,13 @@ class Progress:
         head = Table.grid(expand=True)
         head.add_column(no_wrap=True, overflow="ellipsis")
         head.add_column(justify="right", no_wrap=True)
-        limit = f" of ${self.budget_usd:.2f}" if self.budget_usd is not None else ""
         head.add_row(
             Text.assemble((self.flow.name, "bold"), (f"  run {self.run_id}", "dim")),
-            Text.assemble(clock(self._total()), (f"   ${self.spent:.2f}", "bold"), (limit, "dim")),
+            Text.assemble(
+                clock(self._total()),
+                (f"   {money(self.spent, self.tokens, self.unpriced)}", "bold"),
+                (limits(self.budget_usd, self.budget_tokens), "dim"),
+            ),
         )
         below: list[Text] = []
         if final:

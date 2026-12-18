@@ -23,7 +23,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import DataTable, Footer, RichLog, Static
 
 from .activity import ActivityReader, Entry
-from .progress import FINISHED, HELD, ICONS, RUNNING, STOPPED, WAITING, clean, clock
+from .progress import FINISHED, HELD, ICONS, RUNNING, STOPPED, WAITING, clean, clock, limits, money
 from .status import PLANS, AgentStatus, RunStatus, dependents, depths, load, plans
 from .watch import MARKS, visible, word
 
@@ -233,13 +233,13 @@ class Top(App):
         status = self.status
         tasks = [agent for _, agent in status.walk() if not agent.tasks]
         counts = {state: sum(agent.state == state for agent in tasks) for state in ICONS}
-        budget = f" of ${status.budget:.2f}" if status.budget is not None else ""
+        budget = limits(status.budget, status.budget_tokens)
         state = status.state
         text = Text.assemble(
             (clean(status.flow), "bold"),
             (f"  run {status.run_id}  ", "dim"),
             clock(self.now - status.started),
-            (f"   ${status.spent:.2f}", "bold"),
+            (f"   {money(status.spent, status.tokens, status.unpriced)}", "bold"),
             (budget, "dim"),
             "   ",
             (state, {"done": "green", "running": "cyan", "waiting for you": "yellow"}.get(state, "red")),
@@ -262,7 +262,7 @@ class Top(App):
             pipeline(agent),
             Text(rounds, "yellow" if agent.round and agent.round[0] > 1 and agent.state == RUNNING else "dim"),
             Text(clock(seconds) if seconds else "", "dim"),
-            Text(f"${agent.cost:.2f}" if agent.cost else "", "dim"),
+            Text(money(agent.cost, agent.tokens, agent.unpriced, blank=True), "dim"),
             self.hint(line),
         ]
 
