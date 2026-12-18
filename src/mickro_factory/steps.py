@@ -24,7 +24,7 @@ from .harness import Harness, Reply, Turn
 from .models import BLOCKED, DONE, FAILED, REVISE, Artifact, Outcome, Session, TransientError, slug
 from .review import Request
 from .sandbox import Host, Launcher, Sandbox
-from .tasks import Task, task_problems
+from .tasks import MarkdownTasks, Task, task_problems
 
 RETRY_DELAYS = (10, 60, 180)  # seconds
 INTERRUPTED = (
@@ -36,22 +36,46 @@ INTERRUPTED = (
 
 @dataclass(frozen=True)
 class JsonFile:
-    """A JSON output that must match `type` and pass `check`, which returns problems."""
+    """A structured output that must match `type` and pass `check`, which returns problems.
+
+    The file is JSON, unless `parse` turns its text into data (raising ValueError with
+    one problem per line); then `format` tells the agent how to write it.
+    """
 
     path: str
     type: Any = Any
     check: Callable[[Any], list[str]] | None = None
+    parse: Callable[[str], Any] | None = None
+    format: str | None = None
+
+    def read(self, text: str) -> tuple[Any, list[str]]:
+        """The data, as JSON-compatible values, and what is wrong with it."""
+        try:
+            data = self.parse(text) if self.parse else json.loads(text)
+            value = TypeAdapter(self.type).validate_python(data)
+        except json.JSONDecodeError as exc:
+            return None, [f"document: invalid JSON: {exc}"]
+        except ValidationError as exc:
+            return None, [f"{'.'.join(map(str, e['loc'])) or 'document'}: {e['msg']}" for e in exc.errors()]
+        except ValueError as exc:
+            return None, str(exc).splitlines()
+        return data, (self.check(value) if self.check else [])
 
     def problems(self, text: str) -> list[str]:
-        try:
-            value = TypeAdapter(self.type).validate_json(text)
-        except ValidationError as exc:
-            return [f"{'.'.join(map(str, e['loc'])) or 'document'}: {e['msg']}" for e in exc.errors()]
-        return self.check(value) if self.check else []
+        return self.read(text)[1]
+
+    def describe(self) -> str:
+        return f"{self.path}, {self.format or 'JSON matching ' + json.dumps(TypeAdapter(self.type).json_schema())}"
 
 
 def TaskFile(path: str, model: type[Task] = Task) -> JsonFile:
-    """A list of tasks with unique ids, known dependencies and no cycles."""
+    """A list of tasks with unique ids, known dependencies and no cycles.
+
+    A path ending in .md is a Markdown task list, easier for people to review; see MarkdownTasks.
+    """
+    if path.endswith(".md"):
+        reader = MarkdownTasks(model)
+        return JsonFile(path, list[model], task_problems, parse=reader, format=reader.describe())
     return JsonFile(path, list[model], task_problems)
 
 
@@ -68,8 +92,9 @@ def _collect(run: Run, scope: Scope, outputs: Mapping[str, str | JsonFile]) -> t
         if not source.is_file():
             problems.append(f"{relative}: file was not created")
             continue
+        data = None
         if isinstance(spec, JsonFile):
-            found = spec.problems(source.read_text(encoding="utf-8"))
+            data, found = spec.read(source.read_text(encoding="utf-8"))
             if found:
                 problems += [f"{relative}: {problem}" for problem in found]
                 continue
@@ -79,7 +104,9 @@ def _collect(run: Run, scope: Scope, outputs: Mapping[str, str | JsonFile]) -> t
         with target.open("rb") as copy:
             os.fsync(copy.fileno())  # The journal will say that this exists.
         kind = "json" if isinstance(spec, JsonFile) else "file"
-        artifacts[name] = Artifact(kind=kind, path=str(target), source=str(source))
+        # A parsed file keeps its data too: the snapshot is for people, the value for the flow.
+        value = data if isinstance(spec, JsonFile) and spec.parse else None
+        artifacts[name] = Artifact(kind=kind, value=value, path=str(target), source=str(source))
     return artifacts, problems
 
 
@@ -165,11 +192,7 @@ class Step(Unit):
         if self.outputs:
             lines = []
             for spec in self.outputs.values():
-                if isinstance(spec, JsonFile):
-                    schema = json.dumps(TypeAdapter(spec.type).json_schema())
-                    lines.append(f"- {spec.path}, JSON matching {schema}")
-                else:
-                    lines.append(f"- {spec}")
+                lines.append(f"- {spec.describe() if isinstance(spec, JsonFile) else spec}")
             parts.append("## Files to write, relative to the working directory\n" + "\n".join(lines))
         if self.interactive:
             parts.append(
@@ -396,6 +419,34 @@ class Human(Unit):
 
     def draw(self, id):
         return [f'{id}(["{self.name}"])']
+
+
+@dataclass(frozen=True)
+class Pass(Unit):
+    """A placeholder that does nothing and is done: a step your environment fills in later.
+
+    `note` says what belongs here, such as "deploy to staging". Replace it with a Step,
+    a Check or a nested Flow; the wiring around it stays the same.
+    """
+
+    verb = "skipped (placeholder)"
+
+    name: str
+    note: str = ""
+
+    def __post_init__(self):
+        check_name(self.name)
+
+    def outcomes(self, *, reviewing=False):
+        return frozenset({DONE})
+
+    async def execute(self, scope):
+        if self.note:
+            scope.run.report(scope, "note", f"Placeholder, nothing ran: {self.note}")
+        return Outcome(status=DONE)
+
+    def draw(self, id):
+        return [f'{id}[/"{self.name} (placeholder)"/]']
 
 
 @dataclass(frozen=True)

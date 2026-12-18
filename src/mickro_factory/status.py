@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Mapping
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from uuid import uuid4
 
 from pydantic import BaseModel, ValidationError
 
 FILE = "status.json"
+PLANS = "plans"  # one file per each(), with the tasks it was given
 
 
 class AgentStatus(BaseModel):
@@ -26,6 +29,14 @@ class AgentStatus(BaseModel):
     since: float | None = None  # when the current work started, if it is running
     cost: float = 0.0
     asking: bool = False
+    request: str = ""  # the command that answers what it is asking
+    needs: list[str] = []  # the tasks it depends on
+    stages: list[str] = []  # the steps it goes through, in order
+    outcome: str | None = None  # how it ended: done, failed, exhausted, blocked, ...
+    reason: str = ""  # one line on why it did not finish
+    began: float | None = None  # wall clock, when it first started
+    ended: float | None = None  # wall clock, when it stopped
+    concurrency: int = 0  # how many of its tasks may run at once
     tasks: list[AgentStatus] = []
 
     def walk(self, depth: int = 0) -> Iterator[tuple[int, AgentStatus]]:
@@ -46,6 +57,7 @@ class RunStatus(BaseModel):
     started: float
     updated: float
     spent: float = 0.0
+    budget: float | None = None
     result: str | None = None
     agents: list[AgentStatus] = []
 
@@ -66,9 +78,63 @@ class RunStatus(BaseModel):
         return "waiting for you" if any(agent.asking for _, agent in self.walk()) else "running"
 
     def save(self, directory: Path) -> None:
-        temporary = directory / f".{FILE}.{uuid4().hex}"
-        temporary.write_text(self.model_dump_json(), encoding="utf-8")
-        temporary.replace(directory / FILE)
+        _write(directory / FILE, self.model_dump_json())
+
+
+class Plan(BaseModel):
+    """The tasks an each() was given; written once, so status.json stays small."""
+
+    path: str
+    concurrency: int = 0
+    stages: list[str] = []
+    tasks: list[dict] = []
+
+    def save(self, directory: Path) -> None:
+        folder, name = directory / PLANS, re.sub(r"[^A-Za-z0-9_-]+", "-", self.path).strip("-") or "each"
+        folder.mkdir(exist_ok=True)
+        _write(folder / f"{name}.json", self.model_dump_json())
+
+
+def plans(directory: Path) -> list[Plan]:
+    found = []
+    for file in sorted((directory / PLANS).glob("*.json")):
+        try:
+            found.append(Plan.model_validate_json(file.read_text(encoding="utf-8")))
+        except (OSError, ValidationError):
+            continue
+    return found
+
+
+def _write(path: Path, text: str) -> None:
+    """Readers never see half a file."""
+    temporary = path.with_name(f".{path.name}.{uuid4().hex}")
+    temporary.write_text(text, encoding="utf-8")
+    temporary.replace(path)
+
+
+def depths(needs: Mapping[str, Iterable[str]]) -> dict[str, int]:
+    """How many dependencies deep each task is: 0 for those that need nothing."""
+    graph = {name: [other for other in wanted if other in needs] for name, wanted in needs.items()}
+    try:
+        order = list(TopologicalSorter(graph).static_order())
+    except CycleError:
+        return dict.fromkeys(graph, 0)
+    found: dict[str, int] = {}
+    for name in order:
+        found[name] = 1 + max((found[other] for other in graph[name]), default=-1)
+    return found
+
+
+def dependents(needs: Mapping[str, Iterable[str]], name: str) -> set[str]:
+    """Every task that waits for this one, directly or through others."""
+    found, todo = set(), [name]
+    while todo:
+        current = todo.pop()
+        for other, wanted in needs.items():
+            if current in wanted and other not in found:
+                found.add(other)
+                todo.append(other)
+    return found - {name}
 
 
 def _alive(pid: int) -> bool:

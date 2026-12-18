@@ -5,8 +5,8 @@ from .harness import Claude, Harness, Reply, Scripted, Turn
 from .models import Artifact, Outcome
 from .prompts import PromptTemplate
 from .sandbox import Docker, Host, Sandbox, SandboxError
-from .steps import Check, CheckInputs, Human, JsonFile, Merge, Step, TaskFile
-from .tasks import Task, task_problems
+from .steps import Check, CheckInputs, Human, JsonFile, Merge, Pass, Step, TaskFile
+from .tasks import MarkdownTasks, Task, task_problems
 from .terminal import DefaultTerminal, Ghostty, NoTerminal, Terminal, TerminalError
 
 __all__ = [
@@ -25,9 +25,11 @@ __all__ = [
     "Human",
     "JsonFile",
     "Loop",
+    "MarkdownTasks",
     "Merge",
     "NoTerminal",
     "Outcome",
+    "Pass",
     "PromptTemplate",
     "Reply",
     "RunResult",

@@ -1,5 +1,6 @@
 import asyncio
 import io
+import json
 
 import pytest
 from conftest import Person, step
@@ -8,6 +9,7 @@ from rich.console import Console
 from mickro_factory import Check, Flow, Human, Reply, TaskFile, each
 from mickro_factory.models import Outcome
 from mickro_factory.progress import Progress, clock, headline
+from mickro_factory.status import load, plans
 from mickro_factory.tasks import Task
 
 
@@ -137,3 +139,79 @@ def test_live_view_is_restored_when_interrupted():
 
     shown = asyncio.run(scenario())
     assert "interrupted" in shown and shown.count("\x1b[?25l") == shown.count("\x1b[?25h")
+
+
+def test_status_and_plan_files_say_what_a_viewer_needs(tmp_path):
+    view = Progress(factory(), "r1", console=console(), directory=tmp_path, budget_usd=5)
+    unit = view.flow.units["tasks"]
+    view.begin("tasks", unit)
+    view.schedule("tasks", tasks(["a"], ["b"], ["c", "a", "b"]), unit.body, 2)
+    view.task_started("tasks[a]")
+    view.end("tasks[a]", Outcome(status="failed", feedback="`pytest` exited with 1:\n...\n1 failed"))
+    view.task_held("tasks[c]", ["a"])
+    view.task_started("tasks[b]")
+    view.asking(f"tasks[b]/{unit.body.name}/ok#1", "fac review --id r1 b")
+    status = load(tmp_path)
+    assert status.budget == 5
+    root = status.agents[1]
+    assert (root.name, root.concurrency, root.began is not None) == ("tasks", 2, True)
+    a, b, c = root.tasks
+    assert a.stages == ["execute", "tests", "review"] and c.needs == ["a", "b"]
+    assert (a.outcome, a.reason, a.ended >= a.began) == ("failed", "1 failed", True)
+    assert (b.asking, b.request, b.outcome, b.ended) == (True, "fac review --id r1 b", None, None)
+    assert (c.state, c.outcome, c.reason) == ("held", "blocked", "blocked by a")
+    (plan,) = plans(tmp_path)
+    assert (plan.path, plan.concurrency, plan.stages) == ("tasks", 2, ["execute", "tests", "review"])
+    assert plan.tasks[2] == {"id": "c", "goal": "g", "acceptance": ["a"], "depends_on": ["a", "b"]}
+
+
+def test_status_files_from_before_these_fields_still_load(tmp_path):
+    old = {
+        "run_id": "r1",
+        "flow": "f",
+        "pid": 1,
+        "active": False,
+        "started": 1.0,
+        "updated": 2.0,
+        "spent": 0.5,
+        "result": "done",
+        "agents": [{"name": "t", "state": "finished", "tasks": [{"name": "a", "state": "waiting", "detail": "x"}]}],
+    }
+    (tmp_path / "status.json").write_text(json.dumps(old))
+    status = load(tmp_path)
+    task = status.agents[0].tasks[0]
+    assert status.budget is None and (task.needs, task.stages, task.outcome, task.request) == ([], [], None, "")
+    assert plans(tmp_path) == []
+
+
+def test_tasks_follow_their_dependencies_and_show_what_they_still_need():
+    view, unit = started()
+    view.schedule("tasks", tasks(["d", "c"], ["c", "a", "b"], ["b"], ["a"], ["e", "d"]), unit.body, 2)
+    shown = text(view)
+    assert [shown.index(f" {name} ") for name in "bacde"] == sorted(shown.index(f" {name} ") for name in "bacde")
+    assert "needs a, b" in line(view, "c")
+    view.task_started("tasks[a]")
+    view.end("tasks[a]", Outcome(status="done"))
+    assert "needs b" in line(view, "c") and "a," not in line(view, "c")
+    view.task_started("tasks[b]")
+    view.asking(f"tasks[b]/{unit.body.name}/ok#1", "fac review --id r1 b")
+    assert "waiting for you · blocks 3" in line(view, "b")
+    view.answered(f"tasks[b]/{unit.body.name}/ok#1")
+    view.end("tasks[b]", Outcome(status="done"))
+    assert "ready" in line(view, "c") and "needs" not in line(view, "c")
+
+
+def test_resume_keeps_what_tasks_need_and_their_stages(go, tmp_path):
+    body, _ = step("body")
+    last, _ = step("last", lambda turn: 1 / 0, "done")
+    flow = Flow(each(body * Check("c", "true"), over="tasks", isolation="shared") >> last)
+    items = [{"id": "a", "goal": "g", "acceptance": ["x"]}]
+    items.append({"id": "b", "goal": "g", "acceptance": ["x"], "depends_on": ["a"]})
+    assert go(flow, {"tasks": items}).status == "failed"
+    directory = tmp_path / "home/runs/r1"
+    before = load(directory).agents[0]
+    assert before.tasks[1].needs == ["a"] and before.tasks[1].stages == ["body", "c"]
+    assert go(flow).status == "done"
+    after = load(directory).agents[0]
+    assert after.tasks == before.tasks and after.concurrency == before.concurrency
+    assert [task.outcome for task in after.tasks] == ["done", "done"]

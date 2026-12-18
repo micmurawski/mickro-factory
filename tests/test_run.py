@@ -4,7 +4,19 @@ import subprocess
 import pytest
 from conftest import Person, step
 
-from mickro_factory import Check, Flow, FlowError, Human, Merge, Reply, TaskFile, each, task_problems
+from mickro_factory import (
+    Check,
+    Flow,
+    FlowError,
+    Human,
+    MarkdownTasks,
+    Merge,
+    Pass,
+    Reply,
+    TaskFile,
+    each,
+    task_problems,
+)
 from mickro_factory.journal import Journal
 from mickro_factory.tasks import Task
 
@@ -183,6 +195,86 @@ def test_planner_repairs_an_invalid_graph(go):
     assert "dependson" in p.turns[1].prompt and "circular dependency" in p.turns[2].prompt
 
 
+TASKS_MD = """# Plan
+
+Text before the first task is ignored.
+
+## parser
+
+Parse the config file.
+
+```
+## not a task
+**Acceptance:** not a field
+```
+
+**Acceptance:**
+- tests pass
+- bad files raise
+  ConfigError
+
+**Depends on:** none
+
+## cli
+Add the command line.
+**Acceptance:** --help works
+**Depends on:** parser
+"""
+
+
+def test_markdown_tasks_read_like_json():
+    tasks = MarkdownTasks()(TASKS_MD)
+    assert [t["id"] for t in tasks] == ["parser", "cli"]
+    assert tasks[0]["goal"].startswith("Parse the config file.\n\n```\n## not a task\n**Acceptance:** not a field")
+    assert tasks[0]["acceptance"] == ["tests pass", "bad files raise ConfigError"] and tasks[0]["depends_on"] == []
+    assert tasks[1] == {"id": "cli", "goal": "Add the command line.", "acceptance": ["--help works"],
+                        "depends_on": ["parser"]}  # fmt: skip
+
+
+def test_markdown_tasks_report_mistakes_by_task():
+    class Sized(Task):
+        size: int = 1
+
+    text = "## Parser\n\n**Acceptence:**\n- x\n\n## b\n\n**Acceptance:** y\n**Size:** big\n"
+    _, problems = TaskFile("t.md", Sized).read(text)
+    assert problems == [
+        "## Parser: unknown field **Acceptence:** (known: **Acceptance:**, **Depends on:**, **Size:**)",
+        "## Parser: ids use lowercase letters, digits and dashes",
+        "## Parser: missing **Acceptance:**",
+        "## b: there is no goal text under the heading",
+        "## b: Size: Input should be a valid integer, unable to parse string as an integer",
+    ]
+    assert TaskFile("t.md").read("## a\nGoal.\n**Acceptance:** ok\n**Depends on:** a\n")[1] == [
+        "circular dependency: a -> a"
+    ]
+    assert TaskFile("t.md") == TaskFile("t.md")  # so a flow may declare it twice
+
+
+def test_planner_writes_markdown_tasks_and_each_runs_them(go):
+    plan, p = step("plan", writes("tasks.md", "## a\nGoal\n**Depends on:** a\n"), writes("tasks.md", TASKS_MD),
+                   outputs={"tasks": TaskFile("tasks.md")})  # fmt: skip
+    order = []
+    body, _ = step("body", lambda t: order.append(t.inputs["task"]) or "done", inputs=["task"])
+    assert go(Flow(plan >> each(body, over="tasks", isolation="shared"))).status == "done"
+    assert "**Depends on:**" in p.turns[0].prompt and "## a: missing **Acceptance:**" in p.turns[1].prompt
+    assert [t["id"] for t in order] == ["parser", "cli"] and order[1]["acceptance"] == ["--help works"]
+
+
+def test_markdown_tasks_edited_during_review_are_read_again(go):
+    plan, _ = step("plan", writes("tasks.md", TASKS_MD), outputs={"tasks": TaskFile("tasks.md")})
+    order = []
+    body, _ = step("body", lambda t: order.append(t.inputs["task"]["id"]) or "done", inputs=["task"])
+
+    def answer(request):
+        with open(request.files["tasks"], "a") as file:
+            file.write("\n## docs\nWrite the README.\n**Acceptance:** it exists\n**Depends on:** cli\n")
+        return "done", ""
+
+    flow = Flow(plan * Human("ok") >> each(body, over="tasks", isolation="shared"))
+    assert go(flow, terminal=Person(answer)).status == "done"
+    assert order == ["parser", "cli", "docs"]
+
+
 def test_dependents_of_failed_work_are_blocked_and_resume_continues(go):
     order = []
 
@@ -286,3 +378,14 @@ def test_plain_human_can_be_routed_like_any_step(go):
     person = Person(lambda r: ("done", "") if len(person.seen) > 1 else ("revise", "again"))
     assert go(Flow(worker >> ok, ok - "revise" >> worker), terminal=person).status == "done"
     assert w.turns[1].feedback == "again" and w.turns[1].resume
+
+
+def test_pass_is_a_placeholder_that_is_done(go, tmp_path):
+    before, b = step("before")
+    after, a = step("after")
+    result = go(Flow(before >> Pass("deploy", "deploy to staging") >> after))
+    assert result.status == "done" and len(b.turns) == len(a.turns) == 1
+    log = (tmp_path / "home" / "runs" / "r1" / "activity.jsonl").read_text()
+    assert "Placeholder, nothing ran: deploy to staging" in log
+    with pytest.raises(FlowError, match="never ends with 'revise'"):
+        Flow(before >> Pass("deploy") - "revise" >> after)

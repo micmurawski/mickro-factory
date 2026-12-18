@@ -37,6 +37,7 @@ You need Python 3.11+, git, macOS or Linux, and [Claude Code](https://claude.com
 | `A - "outcome" >> B` | when A ends some other way, do B |
 | `each(A, over="tasks")` | do A for every task, in parallel where possible |
 | `Merge()` | merge a finished task into the result |
+| `Pass("name", "note")` | a placeholder that does nothing, for a step you add later |
 | `Flow(...)` | the whole factory, checked before it runs |
 
 ## Examples
@@ -222,6 +223,35 @@ factory = Flow(Plan >> each(Build * Merge(verify="pytest -q"), over="tasks", con
 ]
 ```
 
+If you review the plan yourself, Markdown is easier to read. Name the file `tasks.md`, with
+`TaskFile("tasks.md")`, and the planner writes it like this:
+
+```markdown
+# Plan
+
+Anything before the first task is ignored, so the planner can explain the plan here.
+
+## parser
+
+Parse the config file.
+
+**Acceptance:**
+- tests pass
+
+**Depends on:** none
+
+## cli
+
+Add the command line.
+
+**Acceptance:**
+- --help works
+
+**Depends on:** parser
+```
+
+Each `##` heading is a task id, the text under it is the goal, and the bold labels are the other fields.
+
 If the plan has a mistake, such as a cycle or an unknown dependency, it goes back to the planner. `Merge`
 brings each finished task into the result one at a time. If that causes a conflict or breaks the tests,
 the agent gets the task back to fix it.
@@ -265,7 +295,36 @@ fac run factory.py --id shop --budget 20 --input idea="A shop for second-hand bo
 Requirements, then a plan you approve, then every task coded, tested, reviewed and merged, then a final
 test run. If some tasks can't be finished, you're asked to help.
 
-### 11. Reusable prompts
+### 11. A complete SDLC
+
+[`examples/sdlc.py`](examples/sdlc.py) is a ready-made recipe built from proven prompts: an interview,
+a reviewed spec, a reviewed plan in `tasks.md`, tasks built test first and reviewed, a review of the
+whole change, a pull request description, and a release plan. You approve at each stage.
+
+```sh
+fac run examples/sdlc.py --id shop --budget 30 --input idea="A shop for second-hand books"
+```
+
+Deployment and monitoring depend on where you run, so they are placeholders:
+
+```python
+Deploy = Pass("deploy", "deploy to staging, run smoke tests, then deploy to production")
+```
+
+`Pass` does nothing and is done. Replace it with a `Step`, a `Check` or a nested `Flow`, and the
+rest of the factory stays the same. Set your check commands at the top of the file.
+
+Its agents use skills by Matt Pocock (`grilling`, `tdd`, `codebase-design`, `diagnosing-bugs`,
+`code-review`, `pr`), Jesse Vincent (`verification-before-completion`) and Addy Osmani
+(`shipping-and-launch`). They come with the example as a plugin in
+[`examples/sdlc_plugin`](examples/sdlc_plugin), which each agent loads, so you install nothing.
+Pass skills to your own agents the same way:
+
+```python
+Claude(plugins=["path/to/plugin"], skills=["sdlc:tdd"], allowed_tools=["Skill"])
+```
+
+### 12. Reusable prompts
 
 ```python
 from mickro_factory import Claude, Flow, PromptTemplate, Step
@@ -283,7 +342,7 @@ factory = Flow(Security >> Style)
 
 Only `{name}` is a placeholder, so you can paste JSON as it is. Write `{{name}}` for a literal `{name}`.
 
-### 12. Try it without agents
+### 13. Try it without agents
 
 `Scripted` stands in for an agent, so you can try a factory without Claude and without cost, in tests
 for example:
@@ -318,12 +377,19 @@ fac list runs                                  # what ran, and how it ended
 fac list agents --id shop                      # every agent of a run
 fac watch --id shop code                       # follow one agent live
 fac watch --id shop --all                      # a terminal tab for every agent
+fac top --id shop                              # browse tasks, their progress and activity
 fac inbox                                      # what's waiting for you
 fac review --id shop                           # answer it
 fac resume                                     # continue a run that stopped
 ```
 
-While it runs you see every step and task, its round, time and cost.
+While it runs you see every step and task, its round, time and cost. Tasks are listed after the
+tasks they need, with what they still wait for.
+
+`fac top` is an interactive viewer for a running or finished run: pick a task to see its goal,
+acceptance criteria, dependencies, every round of each stage, and what its agent is doing. Press `n`
+for the next task that needs you, `f` to filter, `w` to follow an agent, `r` to answer a review, and
+`q` to quit. It needs one extra package: `pip install 'mickro-factory[tui]'`.
 
 From Python:
 

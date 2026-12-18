@@ -1,0 +1,6 @@
+{
+  "name": "sdlc",
+  "version": "0.1.0",
+  "description": "Skills used by the mickro-factory SDLC recipe (examples/sdlc.py), vendored from MIT-licensed collections. See SOURCES.md.",
+  "license": "MIT"
+}

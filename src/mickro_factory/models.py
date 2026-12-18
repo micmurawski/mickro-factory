@@ -51,8 +51,8 @@ class Artifact(BaseModel):
     source: str | None = None
 
     def load(self) -> Any:
-        if self.kind == "value":
-            return self.value
+        if self.kind == "value" or (self.kind == "json" and self.value is not None):
+            return self.value  # A file in another format keeps its parsed data here.
         text = Path(self.path).read_text(encoding="utf-8")
         return json.loads(text) if self.kind == "json" else text
 

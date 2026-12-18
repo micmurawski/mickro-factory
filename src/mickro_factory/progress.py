@@ -23,8 +23,8 @@ from rich.spinner import SPINNERS
 from rich.table import Table
 from rich.text import Text
 
-from .models import DONE, EXHAUSTED, Outcome
-from .status import AgentStatus, RunStatus, load
+from .models import BLOCKED, DONE, EXHAUSTED, Outcome
+from .status import AgentStatus, Plan, RunStatus, dependents, depths, load
 
 if TYPE_CHECKING:
     from .dsl import Flow, Unit
@@ -93,7 +93,23 @@ class Row:
     live: bool = False  # did something now, rather than only replaying an earlier run
     needs: tuple[str, ...] = ()
     tasks: dict[str, Row] = field(default_factory=dict)
+    siblings: dict[str, Row] = field(default_factory=dict, compare=False, repr=False)  # the tasks of its each()
     concurrency: int = 0
+    outcome: str | None = None
+    reason: str = ""
+    began: float | None = None  # wall clock
+    ended: float | None = None
+
+    @property
+    def unmet(self) -> list[str]:
+        """The tasks it needs that have not finished yet."""
+        return [name for name in self.needs if name not in self.siblings or self.siblings[name].state != FINISHED]
+
+    @property
+    def blocks(self) -> int:
+        """How many unfinished tasks wait for this one, directly or not."""
+        waiting = dependents({name: row.needs for name, row in self.siblings.items()}, self.name)
+        return sum(self.siblings[name].state != FINISHED for name in waiting)
 
     @property
     def seconds(self) -> float:
@@ -112,9 +128,10 @@ class Row:
 
     def start(self) -> None:
         self.state, self.started, self.loops = RUNNING, time.monotonic(), []
+        self.began, self.ended, self.outcome, self.reason = self.began or time.time(), None, None, ""
 
     def stop(self, state: str) -> None:
-        self.elapsed, self.started, self.state = self.seconds, None, state
+        self.elapsed, self.started, self.state, self.ended = self.seconds, None, state, time.time()
 
 
 class Progress:
@@ -190,12 +207,14 @@ class Progress:
             started=self._began,
             updated=time.time(),
             spent=self.spent,
+            budget=self.budget_usd,
             result=self._result.status if self._result else None,
             agents=[self._status(row) for row in self.roots.values()],
         ).save(self._directory)
 
     def _status(self, row: Row) -> AgentStatus:
-        waiting = f"needs {', '.join(row.needs)}" if row.state == WAITING and row.needs else ""
+        waiting = f"needs {', '.join(row.unmet)}" if row.state == WAITING and row.unmet else ""
+        request = next((command for path, command in self._asking.items() if self._find(path) is row), "")
         return AgentStatus(
             name=row.name,
             state=row.state,
@@ -206,6 +225,14 @@ class Progress:
             since=time.time() if row.started is not None else None,
             cost=row.cost,
             asking=self._is_asking(row),
+            request=request,
+            needs=list(row.needs),
+            stages=row.stages,
+            outcome=row.outcome,
+            reason=row.reason,
+            began=row.began,
+            ended=row.ended,
+            concurrency=row.concurrency,
             tasks=[self._status(task) for task in row.tasks.values()],
         )
 
@@ -270,8 +297,11 @@ class Progress:
         parent.concurrency = concurrency
         parent.tasks = {}
         for task in tasks:
-            row = Row(task.id, body, stages=_stages(body), needs=tuple(task.depends_on))
+            row = Row(task.id, body, stages=_stages(body), needs=tuple(task.depends_on), siblings=parent.tasks)
             parent.tasks[task.id] = self._rows[f"{path}[{task.id}]"] = row
+        if self._directory is not None:
+            plan = [task.model_dump(mode="json") for task in tasks]
+            Plan(path=path, concurrency=concurrency, stages=_stages(body), tasks=plan).save(self._directory)
         self._save()
 
     def task_started(self, path: str) -> None:
@@ -281,6 +311,7 @@ class Progress:
     def task_held(self, path: str, unmet: list[str]) -> None:
         row = self._rows[path]
         row.state, row.detail = HELD, f"blocked by {', '.join(unmet)}"
+        row.outcome, row.reason, row.ended = BLOCKED, row.detail, time.time()
         self._save()
         self.log("⊘", row.name, row.detail, style="red")
 
@@ -334,6 +365,7 @@ class Progress:
         row.stop(FINISHED if outcome.status == DONE else STOPPED)
         if not row.live and row in self.roots.values() and (before := self._before.get(row.name)):
             self._restore(row, before)
+        row.outcome = outcome.status
         if outcome.status == DONE:
             files = []
             for name, artifact in outcome.artifacts.items():
@@ -347,6 +379,7 @@ class Progress:
             exhausted = outcome.status == EXHAUSTED and "Last feedback:\n" in outcome.feedback
             reason = headline(outcome.feedback.split("Last feedback:\n")[-1] if exhausted else outcome.feedback)
             row.detail = clean(f"{row.stage}: {reason}" if reason and len(row.stages) > 1 else reason or outcome.status)
+            row.reason = reason
             said = clean(f"{outcome.status}: {reason}" if reason else outcome.status)
         if row.live:
             extra = clock(row.seconds) + (f"  ${row.cost:.2f}" if row.cost else "")
@@ -356,9 +389,22 @@ class Progress:
     def _restore(self, row: Row, before: AgentStatus) -> None:
         """Keep the figures of work that an earlier attempt did."""
         row.elapsed, row.cost, row.peak, row.stage = before.seconds, before.cost, before.round, before.stage
+        row.began, row.ended = before.began or row.began, before.ended or row.ended
+        row.concurrency = before.concurrency or row.concurrency
+        row.tasks = {}
         for task in before.tasks:
             restored = Row(
-                task.name, row.unit.body, state=task.state, detail=task.detail, stages=_stages(row.unit.body)
+                task.name,
+                row.unit.body,
+                state=task.state,
+                detail=task.detail,
+                stages=task.stages or _stages(row.unit.body),
+                needs=tuple(task.needs),
+                siblings=row.tasks,
+                outcome=task.outcome,
+                reason=task.reason,
+                began=task.began,
+                ended=task.ended,
             )
             self._restore(restored, task)
             row.tasks[task.name] = restored
@@ -377,7 +423,8 @@ class Progress:
 
     def _detail(self, row: Row) -> Text:
         if self._is_asking(row):
-            return Text("waiting for you", "yellow")
+            blocks = row.blocks
+            return Text("waiting for you" + (f" · blocks {blocks}" if blocks else ""), "yellow")
         if row.tasks:
             return self._fan(row)
         if row.state == RUNNING and len(row.stages) > 1:
@@ -389,7 +436,9 @@ class Progress:
         if row.state == WAITING:
             if row.unit in self.flow.units.values() and _is_each(row.unit):
                 return Text(f"runs up to {row.unit.concurrency} at a time", "dim")
-            return Text(row.detail or (f"needs {', '.join(row.needs)}" if row.needs else ""), "dim")
+            if row.detail or not row.needs:
+                return Text(row.detail, "dim")
+            return Text(f"needs {', '.join(row.unmet)}" if row.unmet else "ready", "dim")
         return Text(row.detail if row.state != RUNNING else "", {STOPPED: "red", HELD: "red dim"}.get(row.state, "dim"))
 
     def _fan(self, row: Row) -> Text:
@@ -413,8 +462,10 @@ class Progress:
         return Text.assemble(bar, *parts)
 
     def _lines(self, rows: Mapping[str, Row], depth: int = 0) -> list[tuple[int, Row]]:
+        """Tasks come after the ones they need."""
+        level = depths({name: row.needs for name, row in rows.items()})
         lines = []
-        for row in rows.values():
+        for row in sorted(rows.values(), key=lambda row: level.get(row.name, 0)):
             lines += [(depth, row), *self._lines(row.tasks, depth + 1)]
         return lines
 

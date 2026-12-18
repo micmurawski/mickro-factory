@@ -1,6 +1,7 @@
 import json
 import os
 import stat
+import sys
 
 import pytest
 from conftest import Person, step
@@ -191,3 +192,16 @@ def test_claude_events_become_activity():
     ):
         _report_event(event, lambda kind, text: seen.append((kind, text)))
     assert seen == [("text", "Hi"), ("tool", "Bash  ls"), ("result", "a")]
+
+
+def test_top_says_how_to_install_textual(fac, tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "open").touch()
+    fac("run", str(tmp_path / "recipe.py"), "--workspace", str(work), "--in-place", "--input", "idea=x")
+    monkeypatch.delitem(sys.modules, "mickro_factory.top", raising=False)
+    for name in ["textual", *(name for name in sys.modules if name.startswith("textual."))]:
+        monkeypatch.setitem(sys.modules, name, None)  # as if it were not installed
+    code, _, err = fac("top")
+    assert code == 1 and "pip install 'mickro-factory[tui]'" in err
+    assert "No run with id 'nope'" in fac("top", "--id", "nope")[2]

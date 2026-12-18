@@ -230,6 +230,19 @@ def _watch(args: argparse.Namespace) -> int:
     return follow(directory, agent, console, linger=args.linger)
 
 
+def _top(args: argparse.Namespace) -> int:
+    directory = _run_directory(args.home, args.id)
+    try:
+        from .top import Top
+    except ImportError as exc:
+        if not (exc.name or "").startswith(("textual", "rich")):
+            raise
+        print("fac top needs Textual. Install it with: pip install 'mickro-factory[tui]'", file=sys.stderr)
+        return 1
+    Top(directory, args.home).run()
+    return 0
+
+
 def _list(args: argparse.Namespace) -> int:
     console = Console(highlight=False)
     if args.what == "runs":
@@ -298,6 +311,9 @@ def _parser() -> argparse.ArgumentParser:
     watch.add_argument("--id", help="run (default: the latest)")
     watch.add_argument("--all", action="store_true", help="open a terminal tab for each agent as it starts")
     watch.add_argument("--linger", type=float, default=0, help=argparse.SUPPRESS)
+
+    top = add("top", _top, "see every task of a run and what it is doing, live or afterwards")
+    top.add_argument("--id", help="run (default: the latest)")
 
     add("inbox", _inbox, "list what is waiting for you")
     answer = add("review", _review, "answer a request (default: the oldest)")
