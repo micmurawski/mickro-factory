@@ -129,7 +129,7 @@ def test_agent_is_contained_and_keeps_its_home_between_turns(go, repo, tmp_path)
     outside = tmp_path / "outside"
     outside.write_text("private")
     env = tmp_path / "env"
-    env.write_text("TOKEN=abc\n")
+    env.write_text("TOKEN=sk-not-a-real-token\n")
     home = tmp_path / "template"
     (home / ".claude/skills").mkdir(parents=True)
     (home / ".claude/skills/note").write_text("skill")
@@ -152,10 +152,10 @@ echo turn >> $HOME/turns
     result = go(Flow((work * tests).limit(2)), workspace=repo, isolate=True, sandbox=box)
     assert result.status == "exhausted" and "\ntoken=[] turns=[]" in result.feedback, result.feedback
     report = (result.workspace / "report").read_text()
-    assert "turns=2 token=abc skill=skill" in report
+    assert "turns=2 token=sk-not-a-real-token skill=skill" in report
     assert "outside=\n" in report and "writable" not in report
     assert "status=?? report" in report and f"uid={os.getuid()}" in report
-    assert "abc" not in (result.directory / "journal.jsonl").read_text()
+    assert "sk-not-a-real-token" not in (result.directory / "journal.jsonl").read_text()
     assert not (home / "turns").exists()
 
 
