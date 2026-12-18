@@ -24,15 +24,15 @@ factory = Flow(Code)
   yourself. They are added to the system prompt as "Use these skills when they apply: ...".
 - `hooks` takes Claude Code hook settings for this agent only, passed with `--settings`.
 
-[`examples/sdlc/plugin`](../../examples/sdlc/plugin) is a complete plugin; see
+The SDLC starter's [`plugin/`](../../src/mickro_factory/starters/sdlc/plugin) is a complete plugin; see
 [The SDLC recipe](sdlc.md). In a container, mount the plugin with `Docker(..., read_only=[PLUGIN])`, or
 put skills into a home directory that you pass as `home=` (it is copied into each conversation's
 home).
 
 ## The mickro-factory skill
 
-`mickro-factory` ships a Claude Code skill that covers installing `fac`, writing a recipe from a
-skeleton, the building blocks, the rules that catch most mistakes, checking with `fac check`, and
+`mickro-factory` ships a Claude Code skill that covers installing `fac`, authoring a recipe for a
+project, the building blocks, the rules that catch most mistakes, checking with `fac check`, and
 running, watching and resuming.
 
 ```sh
@@ -46,8 +46,11 @@ mickro-factory 0.3.0, skill 0.3.0
 Installed: 0.2.1 in /home/you/.claude/skills/mickro-factory
 ```
 
-Then ask Claude Code to "write a recipe that...". It knows the building blocks and checks the recipe
-before running it.
+Then ask Claude Code to "set up a factory for this project". It reads the project, asks what it
+can't find out (check commands, where you approve, deployment), starts from the
+[SDLC starter](sdlc.md) with `fac new`, cuts or extends it to fit, checks it with `fac check`, and
+tells you how to run it. It doesn't start runs itself unless you ask, because runs cost money. For a
+one- or two-step factory it writes the recipe directly.
 
 ### Versions
 

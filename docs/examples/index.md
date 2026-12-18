@@ -7,12 +7,12 @@ calls; set a budget.
 
 | File | What it does | Calls models |
 | --- | --- | --- |
-| [`sdlc/`](../../examples/sdlc) | From an idea to reviewed, merged, documented code: interview, spec, plan, tasks, hardening, pull request, release. See [The SDLC recipe](../guides/sdlc.md). | yes |
+| [`sdlc/`](../../src/mickro_factory/starters/sdlc) (`fac new`) | From an idea to reviewed, merged, documented code: interview, spec, plan, tasks, hardening, pull request, release. See [The SDLC recipe](../guides/sdlc.md). | yes |
 | [`software_factory.py`](../../examples/software_factory.py) | A whole factory with scripted agents, real git, checks, approvals and scheduling. | no |
 | [`fitness_coach.py`](../../examples/fitness_coach.py) | An interactive interview in a terminal window, then a plan; with `--env-file`, both agents run in Docker. | yes |
 
 ```sh
-fac run examples/sdlc/factory.py --id shop --budget 30 --input idea="A shop for second-hand books"
+fac run examples/sdlc/factory.py --id shop  # in this repository; elsewhere: fac new, then fac run factory/factory.py --budget 30 --input idea="A shop for second-hand books"
 python examples/software_factory.py            # approvals are answered automatically
 python examples/software_factory.py --human    # approve in a terminal window
 python examples/fitness_coach.py               # in ~/.mickro-factory/fitness, budget $2

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mickro-factory"
-version = "0.3.0"
+version = "0.3.1"
 description = "A small DSL for orchestrating agent harnesses, checks and people"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -38,7 +38,16 @@ mickro-factory = "mickro_factory.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-mickro_factory = ["skill/*.md"]
+mickro_factory = [
+    "skill/*.md",
+    "starters/*/*.py",
+    "starters/*/*.md",
+    "starters/*/prompts/*.md",
+    "starters/*/plugin/*.md",
+    "starters/*/plugin/.claude-plugin/*.json",
+    "starters/*/plugin/licenses/*",
+    "starters/*/plugin/skills/**/*",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

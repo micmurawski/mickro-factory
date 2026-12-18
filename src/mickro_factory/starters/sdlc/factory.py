@@ -1,6 +1,6 @@
 """From an idea to reviewed, merged code, with you approving at each stage. See README.md.
 
-fac run examples/sdlc/factory.py --id shop --budget 30 --input idea="A shop for second-hand books"
+fac run factory/factory.py --id shop --budget 30 --input idea="A shop for second-hand books"
 """
 
 from pathlib import Path

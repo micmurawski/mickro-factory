@@ -22,6 +22,7 @@ from .models import BLOCKED, DONE, REVISE
 from .recipe import load_flow
 from .review import Ticket, default_home, pending
 from .sandbox import SandboxError
+from .scaffold import copy, starters
 from .skill import install, library_version, skill_version, target
 from .status import load, load_all
 from .watch import choose, find, follow, follow_all, show_agents, show_runs
@@ -256,6 +257,18 @@ def _check(args: argparse.Namespace) -> int:
     return 0
 
 
+def _new(args: argparse.Namespace) -> int:
+    """Copy a starter recipe into a new folder."""
+    recipe = copy(args.starter, args.directory)
+    shown = args.directory.as_posix().rstrip("/")
+    print(f"Created {shown}/ from the {args.starter} starter. Next:")
+    print(f"  1. Read {shown}/README.md, then set your commands at the top of {shown}/factory.py.")
+    print(f"  2. Keep, change or remove stages; each step's prompt is a file in {shown}/prompts/.")
+    print(f'  3. fac check {recipe.as_posix()} --input idea="..."')
+    print(f'  4. fac run {recipe.as_posix()} --budget 30 --input idea="..."')
+    return 0
+
+
 def _skill(args: argparse.Namespace) -> int:
     destination, packaged = target(args.project), skill_version(Path(__file__).parent / "skill")
     installed = skill_version(destination)
@@ -329,6 +342,10 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--budget-tokens", type=int, metavar="N", help="stop starting agents after using this many tokens")
     run.add_argument("--in-place", action="store_true", help="work in the directory itself, without git isolation")
     run.add_argument("--quiet", action="store_true", help="hide the progress display")
+
+    new = add("new", _new, "start a recipe from a starter, in a new folder")
+    new.add_argument("directory", nargs="?", type=Path, default=Path("factory"), help="default: factory")
+    new.add_argument("--starter", default="sdlc", choices=starters(), help="default: sdlc")
 
     check = add("check", _check, "validate a recipe without running anything, and show its graph")
     check.add_argument("recipe", metavar="RECIPE.PY[:FLOW]")

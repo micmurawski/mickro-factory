@@ -1,8 +1,8 @@
 ---
 name: mickro-factory
-description: Install the mickro-factory CLI (`fac`) and write and check recipes, the Python files that wire AI agents, checks and people into a software factory. Use when someone wants to install mickro-factory or fac, write or change a recipe or factory.py, wire Step, Check, Human, Merge or each into a Flow, or run, resume and watch a factory.
+description: Install the mickro-factory CLI (`fac`) and author recipes, the Python files that wire AI agents, checks and people into a software factory, starting from the bundled SDLC starter. Use when someone wants to install mickro-factory or fac, set up a software factory or agent pipeline for a project, write or change a recipe or factory.py, wire Step, Check, Human, Merge or each into a Flow, or run, resume and watch a factory.
 metadata:
-  version: 0.3.0
+  version: 0.3.1
 ---
 
 # mickro-factory
@@ -11,7 +11,7 @@ mickro-factory turns a Python expression into a software factory: agents do the 
 people approve it, and work that isn't good enough goes back. A **recipe** is a Python file that defines
 one `Flow`; `fac` runs it.
 
-This skill matches mickro-factory 0.3.0 (see `version` above). If `fac --version` reports another
+This skill matches mickro-factory 0.3.1 (see `version` above). If `fac --version` reports another
 version, run `fac skill install` to get the skill that matches it.
 
 ## Install the CLI
@@ -32,9 +32,67 @@ Before the first run, trust the factory's folder once, so agents never stop at C
 Agents run on the host with the host's `claude` login by default. Docker needs a token
 (`claude setup-token`) in an env file: `Docker("mickro-factory", env_file="~/.config/factory.env")`.
 
-## Write a recipe
+## Author a recipe
 
-Start from this skeleton and change it.
+You write the recipe for the person; they review it and run it. Work in this order.
+
+**1. Find out what the factory is for.** Read the project (README, build files, CI config) and ask only
+what you can't find out:
+
+- the commands that judge work: tests, lint, type checks (`pytest -q`, `npm test`, `ruff check .`);
+- what goes in (an idea, an issue, an existing spec) and what should come out (merged code, a pull
+  request, a release);
+- where a person must approve, and where agents may go on alone;
+- how deployment and monitoring work here, if the factory should reach them;
+- the budget, which agents to use (`Claude`, `Codex`, `Antigravity`), and whether to sandbox them.
+
+**2. Start from the SDLC starter.** It is a complete, reviewed line from an idea to merged code, and
+most factories are a cut-down or extended version of it:
+
+```sh
+fac new factory          # copies the starter into ./factory (another folder: fac new path/to/it)
+```
+
+```text
+factory/
+  factory.py   the steps and the line, about 85 lines; settings at the top
+  prompts/     one Markdown prompt per step: prompts/spec-review.md is prompts.spec_review
+  plugin/      the skills its agents use (tdd, code-review, ...), loaded with --plugin-dir
+  README.md    what each stage does, and credits
+```
+
+Its line, in `factory.py`:
+
+```python
+Specified = (Spec * SpecReview).limit(3) * Human("approve-spec", ...)
+Planned = (Plan * PlanReview).limit(3) * Human("approve-plan", ...)
+Built = each(
+    (Code * Tests * Lint * TaskReview).limit(5) * Merge(verify=...), over="tasks", concurrency=3, model=SliceTask
+)
+Hardened = (Harden * Tests * Lint * BranchReview).limit(3)
+Proposed = PullRequest * Human("approve-merge", ...)
+Released = ReleasePlan * Human("approve-release", ...)
+
+factory = Flow(
+    Interview >> Specified >> Planned >> Built >> Hardened >> Proposed >> Released >> Deploy >> Monitor,
+    Built - "incomplete" >> Human("help", ...),
+    name="sdlc",
+)
+```
+
+**3. Make it theirs.** Change only what the answers call for, and keep the rest:
+
+- Set `TESTS`, `LINT` and `COMMANDS` (what builders may run) in the section marked `Your environment`.
+- Replace the `Deploy` and `Monitor` placeholders (`Pass`) with a `Step`, a `Check` or a nested `Flow`,
+  or leave them as placeholders and say so.
+- Drop stages that aren't wanted by removing them from the line, and their steps, prompts and unused
+  skills. If a dropped stage wrote an artifact that a later step reads (`requirements`, `spec`), either
+  make it a run input (`inputs=[...]`, given with `--input`) or change the later step.
+- Change what an agent is told by editing its file in `prompts/`, not the Python.
+- Add a check by adding a `Check` to the loops where work is judged, and to `Merge(verify=...)`.
+- Rename `name="sdlc"` to what the factory makes.
+
+For a very small factory (one or two steps), skip the starter and write it directly:
 
 ```python
 """What this factory makes, and the inputs it needs (--input idea=...)."""
@@ -61,6 +119,10 @@ factory = Flow(
     name="build",
 )
 ```
+
+**4. Check it** with `fac check` (below) until it passes, then hand it over: say what each stage does,
+what you changed from the starter, and the command to run it with a budget. Don't start a run
+yourself unless asked: runs call agents and cost money.
 
 ### Building blocks
 
@@ -104,7 +166,7 @@ factory = Flow(
 Always check a recipe before running it; checking is free and starts no agents:
 
 ```sh
-fac check recipe.py --input idea="..."   # validates wiring, inputs and artifacts; prints the graph
+fac check factory/factory.py --input idea="..."   # validates wiring, inputs and artifacts; prints the graph
 ```
 
 To try the wiring without agents or cost, replace harnesses with `Scripted(fn)`, where `fn(turn)` edits
@@ -114,7 +176,7 @@ files in `turn.cwd` and returns `Reply("done", summary="...")`, and run
 ## Run it
 
 ```sh
-fac run recipe.py --id shop --budget 20 --input idea="A shop for second-hand books"
+fac run factory/factory.py --id shop --budget 20 --input idea="A shop for second-hand books"
 fac list runs                    # what ran, and how it ended
 fac top --id shop                # browse tasks and progress (needs the [tui] extra)
 fac watch --id shop code         # follow one agent

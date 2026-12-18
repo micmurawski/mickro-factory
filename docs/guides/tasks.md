@@ -143,5 +143,5 @@ The planner decides how good the schedule is. Prompts that work well ask for:
   don't conflict;
 - risky and foundational work first.
 
-[`examples/sdlc/`](../../examples/sdlc) has a planner prompt, a plan reviewer, and a `SliceTask`
+The [SDLC starter](../../src/mickro_factory/starters/sdlc) has a planner prompt, a plan reviewer, and a `SliceTask`
 with interfaces between tasks built at the same time; see [The SDLC recipe](sdlc.md).

@@ -306,13 +306,18 @@ test run. If some tasks can't be finished, you're asked to help.
 
 ### 11. A complete SDLC
 
-[`examples/sdlc`](examples/sdlc) is a ready-made factory: an interview, a reviewed spec, a reviewed
+The [SDLC starter](src/mickro_factory/starters/sdlc) is a ready-made factory: an interview, a reviewed spec, a reviewed
 plan, tasks built test first and reviewed, a review of the whole change, a pull request and a release
-plan. You approve at each stage.
+plan. You approve at each stage. Copy it into your project and run it:
 
 ```sh
-fac run examples/sdlc/factory.py --id shop --budget 30 --input idea="A shop for second-hand books"
+fac new factory      # the recipe, its prompts and its skills, in ./factory
+fac run factory/factory.py --id shop --budget 30 --input idea="A shop for second-hand books"
 ```
+
+It is meant to be changed: set your commands at the top of `factory.py`, and drop or add stages.
+With the skill installed (`fac skill install`), ask Claude Code to do it for you: "set up a factory for this
+project".
 
 The heart of it, slightly shortened:
 
@@ -325,7 +330,7 @@ Hardened = (Harden * Tests * Lint * BranchReview).limit(3)
 factory = Flow(Interview >> Specified >> Planned >> Built >> Hardened >> Proposed >> Released >> Deploy >> Monitor)
 ```
 
-Each prompt is a Markdown file in [`prompts/`](examples/sdlc/prompts), so you edit it as a document.
+Each prompt is a Markdown file in [`prompts/`](src/mickro_factory/starters/sdlc/prompts), so you edit it as a document.
 Deployment and monitoring depend on where you run, so they are placeholders:
 
 ```python
@@ -335,8 +340,8 @@ Deploy = Pass("deploy", "deploy to staging, run smoke tests, then deploy to prod
 `Pass` does nothing and is done. Replace it with a `Step`, a `Check` or a nested `Flow`, and the
 rest of the factory stays the same.
 
-Its agents use skills by Matt Pocock, Jesse Vincent and Addy Osmani, which come with the example as
-a plugin in [`examples/sdlc/plugin`](examples/sdlc/plugin), so you install nothing. Pass skills to
+Its agents use skills by Matt Pocock, Jesse Vincent and Addy Osmani, which come with the starter as
+a plugin in [`plugin/`](src/mickro_factory/starters/sdlc/plugin), so you install nothing. Pass skills to
 your own agents the same way:
 
 ```python

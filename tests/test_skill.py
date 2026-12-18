@@ -1,5 +1,6 @@
 import re
 import tomllib
+from glob import glob
 from pathlib import Path
 
 import pytest
@@ -75,3 +76,32 @@ def test_version_flag(capsys):
     with pytest.raises(SystemExit):
         main(["--version"])
     assert capsys.readouterr().out.startswith("fac ")
+
+
+def test_new_copies_a_starter_that_checks(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert main(["new"]) == 0
+    out = capsys.readouterr().out
+    assert "Created factory/ from the sdlc starter" in out and "fac check factory/factory.py" in out
+    folder = tmp_path / "factory"
+    assert {"factory.py", "prompts", "plugin", "README.md"} <= {path.name for path in folder.iterdir()}
+    assert (folder / "plugin" / ".claude-plugin" / "plugin.json").is_file()
+    assert not list(folder.rglob("__pycache__"))
+    assert main(["--home", str(tmp_path / "home"), "check", "factory/factory.py", "--input", "idea=x"]) == 0
+    assert "sdlc: ok" in capsys.readouterr().err
+    assert not (tmp_path / "home").exists()  # checking ran nothing
+
+    assert main(["new"]) == 2  # never over an existing folder
+    assert "already exists" in capsys.readouterr().err
+
+
+def test_every_starter_file_is_packaged():
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["setuptools"]["package-data"]
+    starters = skill.SOURCE.parent / "starters"
+    files = [path.relative_to(skill.SOURCE.parent) for path in starters.rglob("*") if path.is_file()]
+    files = [path for path in files if "__pycache__" not in path.parts]
+    base = skill.SOURCE.parent
+    packaged = {
+        Path(found).relative_to(base) for p in data["mickro_factory"] for found in glob(str(base / p), recursive=True)
+    }
+    assert files and sorted(set(files) - packaged) == []

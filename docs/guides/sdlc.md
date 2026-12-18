@@ -1,20 +1,25 @@
 # The SDLC recipe
 
-[`examples/sdlc/`](../../examples/sdlc) is a ready-made recipe from an idea to reviewed, merged,
-documented code, built from proven prompts. You approve at each stage.
+The [SDLC starter](../../src/mickro_factory/starters/sdlc) is a ready-made recipe from an idea to reviewed, merged,
+documented code, built from proven prompts. You approve at each stage. It ships with mickro-factory;
+`fac new` copies it into your project to run and change:
 
 ```sh
-fac run examples/sdlc/factory.py --id shop --budget 30 --input idea="A shop for second-hand books"
+fac new factory      # ./factory: factory.py, prompts/, plugin/, README.md
+fac run factory/factory.py --id shop --budget 30 --input idea="A shop for second-hand books"
 ```
+
+With the [mickro-factory skill](skills.md) installed, Claude Code starts from this starter when you ask
+it to set up a factory, and adapts it to your project.
 
 Run it in the repository you want to change. It calls Claude many times; set a budget.
 
 | File | What it holds |
 | --- | --- |
-| [`factory.py`](../../examples/sdlc/factory.py) | the steps and the line, in about 85 lines |
-| [`prompts/`](../../examples/sdlc/prompts) | one Markdown prompt per step, such as `spec-review.md` |
-| [`plugin/`](../../examples/sdlc/plugin) | the skills its agents use |
-| [`README.md`](../../examples/sdlc/README.md) | why each stage exists, and credits |
+| [`factory.py`](../../src/mickro_factory/starters/sdlc/factory.py) | the steps and the line, in about 85 lines |
+| [`prompts/`](../../src/mickro_factory/starters/sdlc/prompts) | one Markdown prompt per step, such as `spec-review.md` |
+| [`plugin/`](../../src/mickro_factory/starters/sdlc/plugin) | the skills its agents use |
+| [`README.md`](../../src/mickro_factory/starters/sdlc/README.md) | why each stage exists, and credits |
 
 ## Stages
 
@@ -38,7 +43,7 @@ If some tasks can't be finished, `help` asks you what to do.
 
 ## Adapt it
 
-Copy the folder into your project and change the section marked `Your environment` at the top of
+Run `fac new` (or copy the folder) and change the section marked `Your environment` at the top of
 `factory.py`:
 
 ```python
@@ -76,7 +81,7 @@ that tasks are small and testable, and that dependencies and interfaces agree.
 Its agents use skills by Matt Pocock (`grilling`, `tdd`, `codebase-design`, `diagnosing-bugs`,
 `code-review`, `pr`), Jesse Vincent (`verification-before-completion`) and Addy Osmani
 (`shipping-and-launch`). They come with the example as a plugin in
-[`examples/sdlc/plugin`](../../examples/sdlc/plugin), which each agent loads, so you install nothing.
-[`SOURCES.md`](../../examples/sdlc/plugin/SOURCES.md) lists their exact sources and licences.
+[`plugin/`](../../src/mickro_factory/starters/sdlc/plugin), which each agent loads, so you install nothing.
+[`SOURCES.md`](../../src/mickro_factory/starters/sdlc/plugin/SOURCES.md) lists their exact sources and licences.
 
 With Docker, also mount the plugin: `Docker(..., read_only=[PLUGIN])`.

@@ -10,6 +10,7 @@ fac [--home DIR] [--version] COMMAND      (also installed as: mickro-factory)
 | Command | Does |
 | --- | --- |
 | `run RECIPE.PY[:FLOW] [--id ID] [--workspace DIR] [--input NAME=VALUE …] [--budget USD] [--budget-tokens N] [--in-place] [--quiet]` | Start a recipe, or continue an interrupted run. |
+| `new [DIRECTORY] [--starter sdlc]` | Start a recipe from a starter, in a new folder. |
 | `check RECIPE.PY[:FLOW] [--input NAME=VALUE …]` | Validate a recipe without running anything, and print its graph. |
 | `resume [--id ID] [--budget USD] [--budget-tokens N] [--quiet]` | Continue an unfinished run where it stopped. |
 | `list runs` | Every run: id, flow, state, start time and cost. |
@@ -44,6 +45,16 @@ fac run RECIPE.PY[:FLOW] [--id ID] [--workspace DIR] [--input NAME=VALUE …]
 It prints the run's status and branch (or workspace) on the last line, and exits 0 when the run ended
 `done`, 1 otherwise. SIGTERM and SIGHUP stop it as cleanly as Ctrl-C. It saves `launch.json` in the
 run directory for `fac resume`.
+
+## fac new
+
+```text
+fac new [DIRECTORY] [--starter sdlc]
+```
+
+Copies a starter recipe into `DIRECTORY` (default `factory`), which must be new or empty, and prints
+the next steps. The only starter is `sdlc`, the [SDLC recipe](../guides/sdlc.md): `factory.py`,
+`prompts/`, `plugin/` and `README.md`. Run the copy with `fac run DIRECTORY/factory.py`.
 
 ## fac check
 

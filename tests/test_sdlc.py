@@ -1,4 +1,4 @@
-"""The SDLC recipe in examples/sdlc: wiring, its prompts, and the skills its agents are given."""
+"""The SDLC starter (src/mickro_factory/starters/sdlc, linked as examples/sdlc): wiring, its prompts, and the skills its agents are given."""
 
 import json
 import re
