@@ -1,6 +1,6 @@
 import pytest
 
-from mickro_factory import Claude, FlowError, PromptTemplate, Step
+from mickro_factory import Claude, FlowError, Prompts, PromptTemplate, Step
 
 
 def test_fill_returns_clean_text():
@@ -27,3 +27,22 @@ def test_names_must_match_exactly():
 def test_step_rejects_an_unfilled_template():
     with pytest.raises(FlowError, match="fill"):
         Step("a", Claude(), PromptTemplate("{x}"))
+
+
+def test_prompts_are_read_from_markdown_files_beside_the_recipe(tmp_path):
+    from mickro_factory.recipe import load_flow
+
+    (tmp_path / "prompts").mkdir()
+    (tmp_path / "prompts" / "spec-review.md").write_text("\nReview SPEC.md.\n")
+    (tmp_path / "recipe.py").write_text(
+        "from mickro_factory import Claude, Flow, Prompts, Step\n"
+        "prompts = Prompts('prompts')\n"
+        "factory = Flow(Step('review', Claude(), prompts.spec_review))\n"
+    )
+    flow = load_flow(str(tmp_path / "recipe.py"))  # from another working directory
+    assert flow.units["review"].prompt == "Review SPEC.md."
+    (tmp_path / "recipe.py").write_text("from mickro_factory import Prompts\nPrompts('prompts').spec\n")
+    with pytest.raises(FlowError, match=r"No prompt spec.md in .*Found: spec-review"):
+        load_flow(str(tmp_path / "recipe.py"))
+    with pytest.raises(FlowError, match="No prompts folder"):
+        Prompts(tmp_path / "missing")

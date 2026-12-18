@@ -306,14 +306,26 @@ test run. If some tasks can't be finished, you're asked to help.
 
 ### 11. A complete SDLC
 
-[`examples/sdlc.py`](examples/sdlc.py) is a ready-made recipe built from proven prompts: an interview,
-a reviewed spec, a reviewed plan in `tasks.md`, tasks built test first and reviewed, a review of the
-whole change, a pull request description, and a release plan. You approve at each stage.
+[`examples/sdlc`](examples/sdlc) is a ready-made factory: an interview, a reviewed spec, a reviewed
+plan, tasks built test first and reviewed, a review of the whole change, a pull request and a release
+plan. You approve at each stage.
 
 ```sh
-fac run examples/sdlc.py --id shop --budget 30 --input idea="A shop for second-hand books"
+fac run examples/sdlc/factory.py --id shop --budget 30 --input idea="A shop for second-hand books"
 ```
 
+The heart of it, slightly shortened:
+
+```python
+Specified = (Spec * SpecReview).limit(3) * Human("approve-spec")
+Planned = (Plan * PlanReview).limit(3) * Human("approve-plan")
+Built = each((Code * Tests * Lint * TaskReview).limit(5) * Merge(), over="tasks", concurrency=3)
+Hardened = (Harden * Tests * Lint * BranchReview).limit(3)
+
+factory = Flow(Interview >> Specified >> Planned >> Built >> Hardened >> Proposed >> Released >> Deploy >> Monitor)
+```
+
+Each prompt is a Markdown file in [`prompts/`](examples/sdlc/prompts), so you edit it as a document.
 Deployment and monitoring depend on where you run, so they are placeholders:
 
 ```python
@@ -321,13 +333,11 @@ Deploy = Pass("deploy", "deploy to staging, run smoke tests, then deploy to prod
 ```
 
 `Pass` does nothing and is done. Replace it with a `Step`, a `Check` or a nested `Flow`, and the
-rest of the factory stays the same. Set your check commands at the top of the file.
+rest of the factory stays the same.
 
-Its agents use skills by Matt Pocock (`grilling`, `tdd`, `codebase-design`, `diagnosing-bugs`,
-`code-review`, `pr`), Jesse Vincent (`verification-before-completion`) and Addy Osmani
-(`shipping-and-launch`). They come with the example as a plugin in
-[`examples/sdlc_plugin`](examples/sdlc_plugin), which each agent loads, so you install nothing.
-Pass skills to your own agents the same way:
+Its agents use skills by Matt Pocock, Jesse Vincent and Addy Osmani, which come with the example as
+a plugin in [`examples/sdlc/plugin`](examples/sdlc/plugin), so you install nothing. Pass skills to
+your own agents the same way:
 
 ```python
 Claude(plugins=["path/to/plugin"], skills=["sdlc:tdd"], allowed_tools=["Skill"])
@@ -350,6 +360,19 @@ factory = Flow(Security >> Style)
 ```
 
 Only `{name}` is a placeholder, so you can paste JSON as it is. Write `{{name}}` for a literal `{name}`.
+
+Longer prompts read better as Markdown files. Put them in a `prompts/` folder beside the recipe:
+
+```python
+from mickro_factory import Claude, Flow, Prompts, Step
+
+prompts = Prompts("prompts")  # found beside this file
+
+Spec = Step("spec", Claude(), prompts.spec)  # prompts/spec.md
+Review = Step("spec-review", Claude(), prompts.spec_review)  # prompts/spec-review.md
+```
+
+A missing file is an error when the recipe loads, with the list of prompts it found.
 
 ### 13. Try it without agents
 

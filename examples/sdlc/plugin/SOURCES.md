@@ -16,7 +16,7 @@ MIT-licensed; the licence texts are in [licenses/](licenses/).
 | `shipping-and-launch` | release-plan | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) `skills/shipping-and-launch` | `57d90c8b288b6d87787e6451f24af6e095ef4488` |
 
 Some skills were written for a person at the keyboard or for their authors' own setup, such as an
-issue tracker. The step prompts in [../sdlc.py](../sdlc.py) say where the factory differs: who is
+issue tracker. The step prompts in [../prompts/](../prompts/) say where the factory differs: who is
 available to ask, where the spec is, and which commit a review starts from. They take precedence.
 
 Other skills from these collections inspired the step prompts but are not installed, because they

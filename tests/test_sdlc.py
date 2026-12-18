@@ -1,18 +1,24 @@
-"""The SDLC recipe in examples/: wiring, and the skills its agents are given."""
+"""The SDLC recipe in examples/sdlc: wiring, its prompts, and the skills its agents are given."""
 
 import json
 import re
 from pathlib import Path
 
-import sdlc
+from sdlc import factory as sdlc
 
-from mickro_factory import Claude, Turn
+from mickro_factory import Claude, Step, Turn
 
 
 def test_recipe_is_wired_correctly():
     produced = sdlc.factory.validate({"idea": "x"})
     assert {"requirements", "spec", "tasks", "pr", "release"} <= set(produced)
     assert "**Interfaces:**" in sdlc.Plan.outputs["tasks"].describe()
+
+
+def test_every_prompt_file_is_used_once():
+    used = [step.prompt for step in sdlc.factory.walk() if isinstance(step, Step)]
+    assert sorted(used) == sorted(sdlc.prompts[name] for name in sdlc.prompts)
+    assert all(prompt.strip() == prompt and prompt for prompt in used)
 
 
 def agents():

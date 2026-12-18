@@ -94,7 +94,9 @@ factory = Flow(
   allowed_tools=["Skill"])`.
 - **Expressions do nothing on their own.** Only what is passed to `Flow(...)` runs. Define exactly one
   flow per file, or run a specific one with `fac run recipe.py:name`.
-- **Prompts are plain strings.** Use `PromptTemplate("... {name} ...").fill(name=...)` for reuse.
+- **Prompts are plain strings.** Keep long ones as Markdown files in a `prompts/` folder beside the
+  recipe: `prompts = Prompts("prompts")`, then `prompts.spec_review` is `prompts/spec-review.md`.
+  Use `PromptTemplate("... {name} ...").fill(name=...)` for one prompt with variations.
 - **Interactive steps** (`interactive=True`) are a conversation with a person in a terminal window.
 
 ## Check before you run
