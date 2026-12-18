@@ -411,15 +411,38 @@ Stop a run any way you like: Ctrl‑C, closing the window, a crash or a reboot. 
 An agent may have done something outside the workspace just before a crash, such as opening a pull
 request. Steps like that should check first.
 
-## Running agents in Docker
+## Running agents in a sandbox
 
-By default agents run on your machine with the permissions you give them (`allowed_tools`). To keep
-them in containers, build the image from [`docker/`](https://github.com/micmurawski/mickro-factory/tree/main/docker)
-and get a token:
+By default agents run on your machine with the permissions you give them (`allowed_tools`). A sandbox
+confines each agent turn and each check instead. Pass one to `Flow(..., sandbox=...)` or to a single
+`Step` or `Check`.
+
+| Sandbox | Runs on | Files it can change | Network | Setup |
+| --- | --- | --- | --- | --- |
+| `Host()` (default) | anywhere | anything you can | open | none |
+| `Docker(image)` | macOS, Linux, Windows | the workspace and its own home; sees nothing else | open, `"none"`, or a network you control | Docker, an image, a token |
+| `Podman(image)` | Linux; macOS with `podman machine` | as Docker | as Docker | Podman, an image, a token |
+| `Seatbelt()` | macOS | the workspace and its own home; your home folder is hidden | open, none, or a list of HTTPS hosts | nothing to install, a token |
+| `Bubblewrap()` | Linux | the workspace and its own home; your home folder is hidden | open or none | the `bubblewrap` package, a token |
+
+In all of them the repository's history is read-only, so agents leave their changes uncommitted, and
+only agents get the token, not your tests. Containers use the tools in their image; `Seatbelt` and
+`Bubblewrap` use the programs installed on your machine and start almost instantly. A container is a
+stronger wall: `Seatbelt` and `Bubblewrap` share your kernel and, if the network is open, your network.
+
+Every sandbox gives each conversation a home of its own, so your own Claude login isn't visible inside.
+Get a token once and save it in a private file:
+
+```sh
+claude setup-token        # save it as CLAUDE_CODE_OAUTH_TOKEN=... in ~/.config/factory.env
+```
+
+### Docker and Podman
+
+Build the image from [`docker/`](https://github.com/micmurawski/mickro-factory/tree/main/docker):
 
 ```sh
 docker build -t mickro-factory docker
-claude setup-token        # save it as CLAUDE_CODE_OAUTH_TOKEN=... in a private file
 ```
 
 ```python
@@ -432,10 +455,61 @@ factory = Flow(Code, sandbox=box)
 ```
 
 Each agent turn and each check then runs in its own short-lived container. It sees only the workspace,
-and the repository's history read-only. Only agents get the token, not your tests.
+and the repository's history read-only.
 
 Containers still have network access, so an agent could send your code elsewhere. Review merged code
-before you run it on your machine.
+before you run it on your machine. Your tests rarely need the network; take it away from them only:
+
+```python
+box = Docker("mickro-factory", env_file="~/.config/factory.env", checks_network="none")
+```
+
+`Podman("mickro-factory", ...)` takes the same options. Build the image with `podman build`; files that
+agents write stay yours (`--userns=keep-id`).
+
+### Seatbelt (macOS)
+
+macOS's built-in sandbox, which Claude Code itself uses for its commands. Agents can change only the
+workspace and their own home, can't read your home folder apart from the programs on your `PATH`, and
+can't signal other programs, control other apps or reach the Docker socket:
+
+```python
+from mickro_factory import Seatbelt
+
+box = Seatbelt(
+    env_file="~/.config/factory.env",
+    network=["api.anthropic.com"],  # True (default), False, or the hosts HTTPS may reach
+    env={"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"},
+)
+```
+
+With a list of hosts, each command gets its own HTTPS proxy, and the sandbox lets it connect to nothing
+else: not other hosts, not services on your machine, not even DNS. Programs must honour `HTTPS_PROXY`,
+as Claude Code, git, curl, pip and npm do. Add your package registries, e.g. `"pypi.org"` and
+`"files.pythonhosted.org"`, if your checks install packages. `*.example.com` allows subdomains and
+`example.com:8443` another port.
+
+macOS doesn't let a sandboxed program start a sandbox of its own, so turn off an agent's own command
+sandbox inside `Seatbelt` (Claude Code's is off unless you enable it; Codex needs
+`--sandbox danger-full-access`).
+
+More options: `writable=[...]` for a shared cache, `readable=[...]` for files in your home folder that
+the agent needs, `hide=[...]` for the folders to hide (`["~"]` by default), `home=` and `read_only=` as
+for Docker.
+
+### Bubblewrap (Linux)
+
+The same on Linux, with [bubblewrap](https://github.com/containers/bubblewrap) (`apt install bubblewrap`):
+the file system is read-only except the workspace and the agent's home, your home folder is empty, and
+processes are private to the sandbox.
+
+```python
+from mickro_factory import Bubblewrap
+
+box = Bubblewrap(env_file="~/.config/factory.env", network=True)  # or False
+```
+
+A list of hosts isn't supported here yet; use `Seatbelt` or a container network you control.
 
 ## Good to know
 
