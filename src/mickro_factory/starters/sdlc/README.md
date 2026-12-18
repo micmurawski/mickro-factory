@@ -1,9 +1,9 @@
 # A complete SDLC
 
-From an idea to reviewed, merged code, with you approving at each stage.
+From an interview to reviewed, merged code, with you approving at each stage.
 
 ```sh
-fac run factory/factory.py --id shop --budget 30 --input idea="A shop for second-hand books"
+fac run factory/factory.py --id shop --budget 30
 ```
 
 `fac new` copies this folder into your project as `factory/`; run the command above from the

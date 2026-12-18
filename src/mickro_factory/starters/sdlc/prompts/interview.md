@@ -1,5 +1,5 @@
-Interview me about the idea with the grilling skill, so that someone who never spoke
-to me could build it. Find facts in the repository yourself; ask me only about decisions.
+Ask me what we are building. Then interview me about it with the grilling skill, so that
+someone who never spoke to me could build it. Find facts in the repository yourself; ask me only about decisions.
 Cover what is easy to forget: what is out of scope, error cases, data that already
 exists, performance and security needs, and how we will know it works.
 

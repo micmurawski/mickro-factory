@@ -2,7 +2,7 @@
 name: mickro-factory
 description: Install the mickro-factory CLI (`fac`) and author recipes, the Python files that wire AI agents, checks and people into a software factory, starting from the bundled SDLC starter. Use when someone wants to install mickro-factory or fac, set up a software factory or agent pipeline for a project, write or change a recipe or factory.py, wire Step, Check, Human, Merge or each into a Flow, or run, resume and watch a factory.
 metadata:
-  version: 0.3.1
+  version: 0.3.2
 ---
 
 # mickro-factory
@@ -11,7 +11,7 @@ mickro-factory turns a Python expression into a software factory: agents do the 
 people approve it, and work that isn't good enough goes back. A **recipe** is a Python file that defines
 one `Flow`; `fac` runs it.
 
-This skill matches mickro-factory 0.3.1 (see `version` above). If `fac --version` reports another
+This skill matches mickro-factory 0.3.2 (see `version` above). If `fac --version` reports another
 version, run `fac skill install` to get the skill that matches it.
 
 ## Install the CLI
@@ -40,13 +40,13 @@ You write the recipe for the person; they review it and run it. Work in this ord
 what you can't find out:
 
 - the commands that judge work: tests, lint, type checks (`pytest -q`, `npm test`, `ruff check .`);
-- what goes in (an idea, an issue, an existing spec) and what should come out (merged code, a pull
-  request, a release);
+- where work starts (a conversation with them, an issue, an existing spec) and what should come out
+  (merged code, a pull request, a release);
 - where a person must approve, and where agents may go on alone;
 - how deployment and monitoring work here, if the factory should reach them;
 - the budget, which agents to use (`Claude`, `Codex`, `Antigravity`), and whether to sandbox them.
 
-**2. Start from the SDLC starter.** It is a complete, reviewed line from an idea to merged code, and
+**2. Start from the SDLC starter.** It is a complete, reviewed line from an interview to merged code, and
 most factories are a cut-down or extended version of it:
 
 ```sh
@@ -88,6 +88,9 @@ factory = Flow(
 - Drop stages that aren't wanted by removing them from the line, and their steps, prompts and unused
   skills. If a dropped stage wrote an artifact that a later step reads (`requirements`, `spec`), either
   make it a run input (`inputs=[...]`, given with `--input`) or change the later step.
+- Prefer asking to run inputs. When a person is there at the start, the first step is interactive
+  and asks what to build, like the starter's `interview`; use `--input` only for what a machine
+  already has, such as an issue number or a spec file.
 - Change what an agent is told by editing its file in `prompts/`, not the Python.
 - Add a check by adding a `Check` to the loops where work is judged, and to `Merge(verify=...)`.
 - Rename `name="sdlc"` to what the factory makes.
@@ -95,7 +98,7 @@ factory = Flow(
 For a very small factory (one or two steps), skip the starter and write it directly:
 
 ```python
-"""What this factory makes, and the inputs it needs (--input idea=...)."""
+"""What this factory makes."""
 
 from mickro_factory import Check, Claude, Flow, Human, Merge, Step, TaskFile, each
 
@@ -104,9 +107,9 @@ TESTS = "pytest -q"  # environment-specific settings at the top
 Plan = Step(
     "plan",
     Claude(),
-    "Split the idea into small tasks with testable acceptance criteria.",
-    inputs=["idea"],
+    "Ask me what to build, then split it into small tasks with testable acceptance criteria.",
     outputs={"tasks": TaskFile("tasks.md")},
+    interactive=True,
 )
 Code = Step("code", Claude(allowed_tools=["Bash(pytest *)"]), "Implement the task, test first.", inputs=["task"])
 Review = Step("review", Claude(), "Review the change strictly against the task.", inputs=["task"])
@@ -143,7 +146,7 @@ yourself unless asked: runs call agents and cost money.
 
 - **Names are unique** within a flow. To use one definition twice, `.named("other")` it.
 - **Files pass between steps as artifacts.** `outputs={"spec": "SPEC.md"}` names a file a step must
-  write; a later step reads it with `inputs=["spec"]`. Run inputs (`--input idea=...`) are artifacts too.
+  write; a later step reads it with `inputs=["spec"]`. Run inputs (`--input issue=42`) are artifacts too.
   Inside `each`, the body gets the task as the input `"task"`.
 - **Task lists** come from `TaskFile("tasks.md")` (Markdown, easy to review) or `TaskFile("tasks.json")`.
   Each task has `id`, `goal`, `acceptance`, `depends_on`. Add fields by subclassing `Task` and passing
@@ -166,7 +169,7 @@ yourself unless asked: runs call agents and cost money.
 Always check a recipe before running it; checking is free and starts no agents:
 
 ```sh
-fac check factory/factory.py --input idea="..."   # validates wiring, inputs and artifacts; prints the graph
+fac check factory/factory.py   # validates wiring, inputs and artifacts; prints the graph
 ```
 
 To try the wiring without agents or cost, replace harnesses with `Scripted(fn)`, where `fn(turn)` edits
@@ -176,7 +179,7 @@ files in `turn.cwd` and returns `Reply("done", summary="...")`, and run
 ## Run it
 
 ```sh
-fac run factory/factory.py --id shop --budget 20 --input idea="A shop for second-hand books"
+fac run factory/factory.py --id shop --budget 20
 fac list runs                    # what ran, and how it ended
 fac top --id shop                # browse tasks and progress (needs the [tui] extra)
 fac watch --id shop code         # follow one agent

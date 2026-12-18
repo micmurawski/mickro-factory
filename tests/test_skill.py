@@ -87,7 +87,7 @@ def test_new_copies_a_starter_that_checks(tmp_path, monkeypatch, capsys):
     assert {"factory.py", "prompts", "plugin", "README.md"} <= {path.name for path in folder.iterdir()}
     assert (folder / "plugin" / ".claude-plugin" / "plugin.json").is_file()
     assert not list(folder.rglob("__pycache__"))
-    assert main(["--home", str(tmp_path / "home"), "check", "factory/factory.py", "--input", "idea=x"]) == 0
+    assert main(["--home", str(tmp_path / "home"), "check", "factory/factory.py"]) == 0  # needs no inputs
     assert "sdlc: ok" in capsys.readouterr().err
     assert not (tmp_path / "home").exists()  # checking ran nothing
 

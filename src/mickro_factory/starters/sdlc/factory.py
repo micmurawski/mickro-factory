@@ -1,6 +1,6 @@
-"""From an idea to reviewed, merged code, with you approving at each stage. See README.md.
+"""From an interview to reviewed, merged code, with you approving at each stage. See README.md.
 
-fac run factory/factory.py --id shop --budget 30 --input idea="A shop for second-hand books"
+fac run factory/factory.py --id shop --budget 30
 """
 
 from pathlib import Path
@@ -42,7 +42,6 @@ Interview = Step(
     "interview",
     claude("grilling"),
     prompts.interview,
-    inputs=["idea"],
     outputs={"requirements": "REQUIREMENTS.md"},
     interactive=True,
 )

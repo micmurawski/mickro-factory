@@ -264,8 +264,8 @@ def _new(args: argparse.Namespace) -> int:
     print(f"Created {shown}/ from the {args.starter} starter. Next:")
     print(f"  1. Read {shown}/README.md, then set your commands at the top of {shown}/factory.py.")
     print(f"  2. Keep, change or remove stages; each step's prompt is a file in {shown}/prompts/.")
-    print(f'  3. fac check {recipe.as_posix()} --input idea="..."')
-    print(f'  4. fac run {recipe.as_posix()} --budget 30 --input idea="..."')
+    print(f"  3. fac check {recipe.as_posix()}")
+    print(f"  4. fac run {recipe.as_posix()} --budget 30")
     return 0
 
 

@@ -1,12 +1,12 @@
 # The SDLC recipe
 
-The [SDLC starter](../../src/mickro_factory/starters/sdlc) is a ready-made recipe from an idea to reviewed, merged,
+The [SDLC starter](../../src/mickro_factory/starters/sdlc) is a ready-made recipe from an interview to reviewed, merged,
 documented code, built from proven prompts. You approve at each stage. It ships with mickro-factory;
 `fac new` copies it into your project to run and change:
 
 ```sh
 fac new factory      # ./factory: factory.py, prompts/, plugin/, README.md
-fac run factory/factory.py --id shop --budget 30 --input idea="A shop for second-hand books"
+fac run factory/factory.py --id shop --budget 30
 ```
 
 With the [mickro-factory skill](skills.md) installed, Claude Code starts from this starter when you ask

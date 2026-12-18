@@ -273,8 +273,7 @@ from mickro_factory import Check, Claude, Flow, Human, Merge, Step, TaskFile, ea
 Interview = Step(
     "interview",
     Claude(),
-    "Interview me about my idea, then write REQUIREMENTS.md.",
-    inputs=["idea"],
+    "Ask me what we are building, interview me about it, then write REQUIREMENTS.md.",
     outputs={"requirements": "REQUIREMENTS.md"},
     interactive=True,
 )
@@ -298,7 +297,7 @@ factory = Flow(
 ```
 
 ```sh
-fac run factory.py --id shop --budget 20 --input idea="A shop for second-hand books"
+fac run factory.py --id shop --budget 20
 ```
 
 Requirements, then a plan you approve, then every task coded, tested, reviewed and merged, then a final
@@ -312,7 +311,7 @@ plan. You approve at each stage. Copy it into your project and run it:
 
 ```sh
 fac new factory      # the recipe, its prompts and its skills, in ./factory
-fac run factory/factory.py --id shop --budget 30 --input idea="A shop for second-hand books"
+fac run factory/factory.py --id shop --budget 30
 ```
 
 It is meant to be changed: set your commands at the top of `factory.py`, and drop or add stages.
