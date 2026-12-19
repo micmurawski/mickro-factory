@@ -48,7 +48,7 @@ Installed: 0.2.1 in /home/you/.claude/skills/mickro-factory
 
 Then ask Claude Code to "set up a factory for this project". It reads the project, asks what it
 can't find out (check commands, where you approve, deployment), starts from the
-[SDLC starter](sdlc.md) with `fac new`, cuts or extends it to fit, checks it with `fac check`, and
+[SDLC starter](sdlc.md) with `fac new` (or the [research starter](research.md) for research), cuts or extends it to fit, checks it with `fac check`, and
 tells you how to run it. It doesn't start runs itself unless you ask, because runs cost money. For a
 one- or two-step factory it writes the recipe directly.
 

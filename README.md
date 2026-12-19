@@ -347,7 +347,43 @@ your own agents the same way:
 Claude(plugins=["path/to/plugin"], skills=["sdlc:tdd"], allowed_tools=["Skill"])
 ```
 
-### 12. Reusable prompts
+### 12. Deep research
+
+The [research starter](src/mickro_factory/starters/research) answers a question instead of changing code.
+It asks you what to research, then runs layers of parallel explorers. After each layer an adversarial
+critic opens the cited sources, looks for counter-evidence and gives every claim a verdict. The next
+layer researches only what the critic found missing or weak. The output is a cited report.
+
+```sh
+fac new factory --starter research
+fac run factory/factory.py --id market --budget 15
+```
+
+The heart of it, slightly shortened:
+
+```python
+def layer(number, width):
+    Direct = Step(f"direct-{number}", director, ..., outputs={f"questions-{number}": TaskFile(...)}, routes=["enough"])
+    Explore = Step(f"explore-{number}", explorer, ..., inputs=["brief", "task"])
+    Explored = each(
+        (Explore * Check(f"sourced-{number}", sourced(number))).limit(3) * Merge(...), over=f"questions-{number}"
+    )
+    Challenge = Step(f"challenge-{number}", critic, ..., outputs={f"critique-{number}": ...}, session="fresh")
+    return Direct, Explored, Challenge
+
+
+layers = [layer(number, WIDTH[number - 1]) for number in range(1, LAYERS + 1)]
+line = Scope
+for Direct, Explored, Challenge in layers:
+    line = line >> Direct >> Explored >> Challenge
+
+Reported = (Report * Check("cited", cited) * Audit).limit(3) * Human("approve-report")
+factory = Flow(line >> Reported, *(Direct - "enough" >> Reported for Direct, _, _ in layers[1:]))
+```
+
+A recipe is Python, so a loop can build as many layers as you set in `LAYERS`.
+
+### 13. Reusable prompts
 
 ```python
 from mickro_factory import Claude, Flow, PromptTemplate, Step
@@ -378,7 +414,7 @@ Review = Step("spec-review", Claude(), prompts.spec_review)  # prompts/spec-revi
 
 A missing file is an error when the recipe loads, with the list of prompts it found.
 
-### 13. Try it without agents
+### 14. Try it without agents
 
 `Scripted` stands in for an agent, so you can try a factory without Claude and without cost, in tests
 for example:

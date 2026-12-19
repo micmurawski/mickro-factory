@@ -1,8 +1,8 @@
 ---
 name: mickro-factory
-description: Install the mickro-factory CLI (`fac`) and author recipes, the Python files that wire AI agents, checks and people into a software factory, starting from the bundled SDLC starter. Use when someone wants to install mickro-factory or fac, set up a software factory or agent pipeline for a project, write or change a recipe or factory.py, wire Step, Check, Human, Merge or each into a Flow, or run, resume and watch a factory.
+description: Install the mickro-factory CLI (`fac`) and author recipes, the Python files that wire AI agents, checks and people into a software factory, starting from the bundled SDLC or deep-research starter. Use when someone wants to install mickro-factory or fac, set up a software factory or agent pipeline for a project, build a deep-research pipeline (fan-out explorers with an adversarial critic), write or change a recipe or factory.py, wire Step, Check, Human, Merge or each into a Flow, or run, resume and watch a factory.
 metadata:
-  version: 0.3.2
+  version: 0.3.3
 ---
 
 # mickro-factory
@@ -11,7 +11,7 @@ mickro-factory turns a Python expression into a software factory: agents do the 
 people approve it, and work that isn't good enough goes back. A **recipe** is a Python file that defines
 one `Flow`; `fac` runs it.
 
-This skill matches mickro-factory 0.3.2 (see `version` above). If `fac --version` reports another
+This skill matches mickro-factory 0.3.3 (see `version` above). If `fac --version` reports another
 version, run `fac skill install` to get the skill that matches it.
 
 ## Install the CLI
@@ -94,6 +94,29 @@ factory = Flow(
 - Change what an agent is told by editing its file in `prompts/`, not the Python.
 - Add a check by adding a `Check` to the loops where work is judged, and to `Merge(verify=...)`.
 - Rename `name="sdlc"` to what the factory makes.
+
+**Research instead of code.** When the factory should answer a question rather than change code
+(market, literature or technology research, due diligence), start from the research starter:
+
+```sh
+fac new factory --starter research
+```
+
+```python
+LAYERS = 3          # rounds of fan-out; the director may stop earlier with the route "enough"
+WIDTH = (5, 4, 3)   # most questions per layer: wide first, then only the gaps the critic found
+SOURCES = 3         # distinct URLs each explorer's notes must cite (a Python Check)
+
+# per layer: Direct (writes research/layer-N/questions.md) >> each question: (Explore * Sourced) * Merge
+#            >> Challenge (a fresh critic re-opens sources, writes research/layer-N/CHALLENGE.md)
+factory = Flow(Scope >> layer 1 >> ... >> layer N >> (Report * Cited * Audit).limit(3) * Human("approve-report"),
+               *(Direct - "enough" >> Reported for later layers))
+```
+
+Adapt it the same way: the settings at the top, prompts in `prompts/`, and `critic`, which may be
+another harness that can search the web. Keep the critic a verifier with its own fresh conversation
+(`session="fresh"`): it must open sources and give verdicts with URLs, not argue with the explorers.
+Every agent gets `WebSearch` and `WebFetch`; none needs `Bash`.
 
 For a very small factory (one or two steps), skip the starter and write it directly:
 
