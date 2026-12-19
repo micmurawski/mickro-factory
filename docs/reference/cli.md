@@ -10,7 +10,7 @@ fac [--home DIR] [--version] COMMAND      (also installed as: mickro-factory)
 | Command | Does |
 | --- | --- |
 | `run RECIPE.PY[:FLOW] [--id ID] [--workspace DIR] [--input NAME=VALUE …] [--budget USD] [--budget-tokens N] [--in-place] [--quiet]` | Start a recipe, or continue an interrupted run. |
-| `new [DIRECTORY] [--starter sdlc]` | Start a recipe from a starter, in a new folder. |
+| `new [DIRECTORY] [--starter sdlc\|research]` | Start a recipe from a starter, in a new folder. |
 | `check RECIPE.PY[:FLOW] [--input NAME=VALUE …]` | Validate a recipe without running anything, and print its graph. |
 | `resume [--id ID] [--budget USD] [--budget-tokens N] [--quiet]` | Continue an unfinished run where it stopped. |
 | `list runs` | Every run: id, flow, state, start time and cost. |
@@ -49,12 +49,16 @@ run directory for `fac resume`.
 ## fac new
 
 ```text
-fac new [DIRECTORY] [--starter sdlc]
+fac new [DIRECTORY] [--starter sdlc|research]
 ```
 
 Copies a starter recipe into `DIRECTORY` (default `factory`), which must be new or empty, and prints
-the next steps. The only starter is `sdlc`, the [SDLC recipe](../guides/sdlc.md): `factory.py`,
-`prompts/`, `plugin/` and `README.md`. Run the copy with `fac run DIRECTORY/factory.py`.
+the next steps. A starter is `factory.py`, `prompts/`, `plugin/` and `README.md`:
+
+- `sdlc`, the default: the [SDLC recipe](../guides/sdlc.md), from an interview to merged code;
+- `research`: the [research recipe](../guides/research.md), from a question to a cited, challenged report.
+
+Run the copy with `fac run DIRECTORY/factory.py`.
 
 ## fac check
 
