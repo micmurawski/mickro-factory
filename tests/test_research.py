@@ -60,6 +60,9 @@ def test_sourced_needs_notes_with_enough_distinct_urls(research, tmp_path):
     assert sourced(check) == ["'## Sources' lists 1 distinct URLs; find at least 3"]
     notes.write_text(NOTES.format(sources="\n".join(f"- [S{n}] (https://s{n}.org/p)" for n in range(3))))
     assert sourced(check) == []
+    leads = "- [S1] https://a.org\n- [S2] https://b.org\n\n## Leads\n- https://c.org"
+    notes.write_text(NOTES.format(sources=leads))  # a URL under Leads is not a source
+    assert sourced(check) == ["'## Sources' lists 2 distinct URLs; find at least 3"]
 
 
 def test_cited_needs_every_citation_listed_with_a_url(research, tmp_path):
@@ -72,6 +75,12 @@ def test_cited_needs_every_citation_listed_with_a_url(research, tmp_path):
     assert research.cited(check) == ["[2] is cited but not listed with a URL under '## Sources'"]
     report.write_text("# R\nA [1].\n\n## Sources\n1. A, x, 2025, https://a.org\n")
     assert research.cited(check) == []
+    listed = "".join(f"{n}. S{n}, x, 2025, https://s{n}.org\n" for n in (1, 2, 3))
+    report.write_text(f"# R\nAs of [2025], A [1, 3] and B [2-3].\n\n## Sources\n{listed}")
+    assert research.cited(check) == []  # lists and ranges count; a year does not
+    report.write_text(f"# R\nA [1, 4] and B [2–5].\n\n## Sources\n{listed}")
+    assert research.cited(check) == [f"[{n}] is cited but not listed with a URL under '## Sources'" for n in (4, 5)]
+    assert research.citations("[1-3] [7,8] [1999] [x]") == {1, 2, 3, 7, 8}
 
 
 def sources(count):

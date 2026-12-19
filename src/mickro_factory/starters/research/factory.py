@@ -37,6 +37,22 @@ explorer = claude("sourcing")
 critic = claude("challenging", "sourcing")
 
 
+def section(text: str, name: str) -> str:
+    """The text under '## name', up to the next '## ' heading."""
+    return re.split(r"^## ", text.partition(f"## {name}")[2], maxsplit=1, flags=re.MULTILINE)[0]
+
+
+def citations(text: str) -> set[int]:
+    """The source numbers cited as [1], [1, 3] or [2-4]. A bracketed year such as [2025] is not one."""
+    numbers: set[int] = set()
+    for group in re.findall(r"\[(\d+(?:\s*[-–,]\s*\d+)*)\]", text):
+        for part in group.split(","):
+            first, last = (int(bound) for bound in (re.split(r"[-–]", part) * 2)[:2])
+            if last < 1000:
+                numbers.update(range(first, last + 1))
+    return numbers
+
+
 def sourced(layer: int):
     """An explorer's notes exist, have their sections, and cite enough distinct sources."""
 
@@ -48,7 +64,7 @@ def sourced(layer: int):
         problems = [
             f"The notes need a '## {name}' section" for name in ("Claims", "Sources") if f"## {name}" not in text
         ]
-        urls = set(re.findall(r"https?://[^\s)>\]]+", text.partition("## Sources")[2]))
+        urls = set(re.findall(r"https?://[^\s)>\]]+", section(text, "Sources")))
         if len(urls) < SOURCES:
             problems.append(f"'## Sources' lists {len(urls)} distinct URLs; find at least {SOURCES}")
         return problems
@@ -57,13 +73,13 @@ def sourced(layer: int):
 
 
 def cited(check) -> list[str]:
-    """Every [n] in REPORT.md is a numbered entry with a URL under '## Sources'."""
+    """Every source REPORT.md cites, as [n], [n, m] or [n-m], is a numbered entry with a URL under '## Sources'."""
     path = check.workspace / "REPORT.md"
     if not path.is_file():
         return ["Write REPORT.md"]
     body, _, sources = path.read_text(encoding="utf-8").partition("## Sources")
     listed = {int(n) for n, line in re.findall(r"^\s*(\d+)\.\s+(.*)$", sources, re.MULTILINE) if "http" in line}
-    used = {int(n) for n in re.findall(r"\[(\d+)\]", body)}
+    used = citations(body)
     problems = [] if used else ["The report cites nothing: mark claims with [n]"]
     problems += [f"[{n}] is cited but not listed with a URL under '## Sources'" for n in sorted(used - listed)]
     return problems
