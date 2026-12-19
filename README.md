@@ -365,9 +365,12 @@ The heart of it, slightly shortened:
 def layer(number, width):
     Direct = Step(f"direct-{number}", director, ..., outputs={f"questions-{number}": TaskFile(...)}, routes=["enough"])
     Explore = Step(f"explore-{number}", explorer, ..., inputs=["brief", "task"])
-    Explored = each((Explore * Check(f"sourced-{number}", sourced(number))).limit(3) * Merge(...), over=f"questions-{number}")
+    Explored = each(
+        (Explore * Check(f"sourced-{number}", sourced(number))).limit(3) * Merge(...), over=f"questions-{number}"
+    )
     Challenge = Step(f"challenge-{number}", critic, ..., outputs={f"critique-{number}": ...}, session="fresh")
     return Direct, Explored, Challenge
+
 
 layers = [layer(number, WIDTH[number - 1]) for number in range(1, LAYERS + 1)]
 line = Scope
