@@ -241,6 +241,7 @@ class Step(Unit):
                 feedback=feedback,
                 timeout=self.timeout,
                 report=partial(run.report, scope),
+                permissions=run.permissions,
             )
             run.report(scope, "prompt", feedback or self.prompt)
             reply = await (self._converse(scope, turn, attempt) if self.interactive else self._run(scope, turn))

@@ -27,7 +27,21 @@ from pydantic import TypeAdapter
 from . import git
 from .engine import Run, Scope
 from .journal import Journal
-from .models import BLOCKED, DONE, EXHAUSTED, FAILED, INCOMPLETE, REVISE, Artifact, Outcome, RunStopped, digest, slug
+from .models import (
+    BLOCKED,
+    DONE,
+    EXHAUSTED,
+    FAILED,
+    INCOMPLETE,
+    PERMISSIONS,
+    REVISE,
+    Artifact,
+    Outcome,
+    Permissions,
+    RunStopped,
+    digest,
+    slug,
+)
 from .process import Leash
 from .progress import Progress
 from .review import Desk, default_home
@@ -537,6 +551,7 @@ class Flow(Unit):
         terminal: Terminal | None = None,
         home: str | Path | None = None,
         progress: bool = True,
+        permissions: Permissions = "safe",
     ) -> RunResult:
         """Run, or resume when run_id exists.
 
@@ -546,8 +561,12 @@ class Flow(Unit):
         command that does not set its own. `progress` shows the run on stderr; without
         it, only requests that wait for a person are printed. Budgets stop new agent turns
         once the run has spent that many dollars or tokens; only turns of a known price count
-        towards dollars.
+        towards dollars. `permissions` is what agents may do without asking: "safe" is what
+        the recipe allows, "auto" lets each agent's own automatic review decide about the rest,
+        and "unsafe" skips every check. It may differ when a run is resumed.
         """
+        if permissions not in PERMISSIONS:
+            raise FlowError(f"permissions must be one of {', '.join(PERMISSIONS)}, not {permissions!r}")
         home = Path(home).expanduser().resolve() if home else default_home().resolve()
         run_id = run_id or uuid4().hex[:8]
         check_name(run_id)
@@ -569,6 +588,11 @@ class Flow(Unit):
                 boxes.append(box)
         for box in boxes:
             await box.check()
+        if permissions == "unsafe" and any(isinstance(box, Host) for box in boxes):
+            print(
+                "Note: unsafe permissions without a sandbox: agents can run any command on this machine as you.",
+                file=sys.stderr,
+            )
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)  # Holds prompts and tool output.
         journal = Journal(directory)
         try:
@@ -628,6 +652,7 @@ class Flow(Unit):
                 specs=specs,
                 sandbox=sandbox,
                 repository=await git.common_dir(tree) if isolate else None,
+                permissions=permissions,
             )
             async with view:
                 try:

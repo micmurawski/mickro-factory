@@ -179,7 +179,8 @@ yourself unless asked: runs call agents and cost money.
   with no `-` route ends the run with that outcome.
 - **Permissions.** `Claude()` may edit files; every command it may run goes in `allowed_tools`, such as
   `["Bash(pytest *)"]`. Skills: `Claude(plugins=["path/to/plugin"], skills=["plugin:skill"],
-  allowed_tools=["Skill"])`.
+  allowed_tools=["Skill"])`. `fac run --permissions auto` lets the agent's automatic review decide about
+  the rest; suggest `--permissions unsafe` only with a sandbox.
 - **Expressions do nothing on their own.** Only what is passed to `Flow(...)` runs. Define exactly one
   flow per file, or run a specific one with `fac run recipe.py:name`.
 - **Prompts are plain strings.** Keep long ones as Markdown files in a `prompts/` folder beside the

@@ -89,12 +89,17 @@ class Codex:
     executable: str = "codex"
     price: tuple[float, float] | None = None
 
-    def _options(self, *, unattended: bool) -> list[str]:
+    def _options(self, turn: Turn, *, unattended: bool) -> list[str]:
         settings: dict[str, Any] = {"sandbox_mode": self.sandbox}
         settings["approval_policy"] = "never" if unattended else "on-request"
         if self.instructions:
             settings["developer_instructions"] = self.instructions
         settings.update(self.config)
+        if settings["sandbox_mode"] != "read-only":  # a recipe's read-only agent stays one
+            if turn.permissions == "auto":
+                settings |= {"approval_policy": "on-request", "approvals_reviewer": "auto_review"}
+            elif turn.permissions == "unsafe":
+                settings |= {"approval_policy": "never", "sandbox_mode": "danger-full-access"}
         args = [part for key, value in settings.items() for part in ("-c", f"{key}={_toml(value)}")]
         if self.model:
             args += ["--model", self.model]
@@ -102,12 +107,12 @@ class Codex:
 
     def chat_command(self, turn: Turn) -> list[str]:
         conversation = recall_conversation(turn, _NAME)
-        return [self.executable, "resume", *self._options(unattended=False), conversation or "--last"]
+        return [self.executable, "resume", *self._options(turn, unattended=False), conversation or "--last"]
 
     def start_command(self, turn: Turn) -> list[str]:
         conversation = recall_conversation(turn, _NAME) if turn.resume else None
         head = [self.executable, "resume"] if conversation else [self.executable]
-        return [*head, *self._options(unattended=False), *([conversation] if conversation else []), turn.prompt]
+        return [*head, *self._options(turn, unattended=False), *([conversation] if conversation else []), turn.prompt]
 
     async def run(self, turn: Turn) -> Reply:
         conversation = recall_conversation(turn, _NAME) if turn.resume else None
@@ -116,7 +121,7 @@ class Codex:
         schema.parent.mkdir(parents=True, exist_ok=True)
         schema.write_text(json.dumps(answer_schema(turn)))
         visible = turn.launcher.home() / schema.relative_to(turn.launcher.room.home)
-        options = [*self._options(unattended=True), "--json", "--output-schema", str(visible)]
+        options = [*self._options(turn, unattended=True), "--json", "--output-schema", str(visible)]
         command = [self.executable, "exec", *(["resume"] if conversation else []), *options]
         command += [conversation, "-"] if conversation else ["-"]  # "-": the prompt comes on stdin
         seen: dict[str, Any] = {"messages": [], "errors": []}

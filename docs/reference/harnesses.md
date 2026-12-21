@@ -128,6 +128,7 @@ turns.
 | `inputs` | The step's inputs, loaded. |
 | `feedback` | The feedback this turn addresses. |
 | `timeout` | Seconds the turn may take. |
+| `permissions` | The run's mode, `safe`, `auto` or `unsafe`, for the harness to translate; see [permissions](../guides/permissions.md). |
 | `report` | `report(kind, text)`, for `fac watch`. |
 
 ### Reply

@@ -640,7 +640,9 @@ A list of hosts isn't supported here yet; use `Seatbelt` or a container network 
   agent output, which can contain private data. Worktrees and branches are kept until you remove them.
 - **Budgets are approximate.** They're checked before each agent turn, so a run can go slightly over.
 - **Agents need permission for commands.** `Claude` may edit files; list any commands it may run in
-  `allowed_tools`, such as `["Bash(pytest *)"]`.
+  `allowed_tools`, such as `["Bash(pytest *)"]`. If you are asked too often, run with
+  `--permissions auto`, which lets the agent's own automatic review decide about the rest;
+  `--permissions unsafe` skips every check and belongs in a sandbox.
 - **Expressions are only plans.** `A >> B` on its own does nothing; pass it to `Flow(...)`, which also
   rejects mistakes such as a missing input before anything runs.
 - **Other agents.** `Claude`, `Codex` and `Antigravity` are built in. To use another tool, implement

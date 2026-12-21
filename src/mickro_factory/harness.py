@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from .activity import Kind
-from .models import FAILED, TransientError, UsageLimitReached
+from .models import FAILED, Permissions, TransientError, UsageLimitReached
 from .process import Completed
 from .sandbox import Launcher
 
@@ -31,6 +31,7 @@ class Turn:
     feedback: str = ""
     timeout: float | None = None
     report: Callable[[Kind, str], None] = lambda kind, text: None  # shows activity in `fac watch`
+    permissions: Permissions = "safe"  # what the agent may do without asking; see models.py
 
 
 @dataclass(frozen=True)
@@ -168,7 +169,10 @@ class Claude:
     executable: str = "claude"
 
     def _options(self, turn: Turn) -> list[str]:
-        args = ["--permission-mode", self.permission_mode]
+        mode = self.permission_mode
+        if mode != "plan":  # a recipe's read-only agent stays one
+            mode = {"auto": "auto", "unsafe": "bypassPermissions"}.get(turn.permissions, mode)
+        args = ["--permission-mode", mode]
         if self.model:
             args += ["--model", self.model]
         system = [self.system_prompt] if self.system_prompt else []

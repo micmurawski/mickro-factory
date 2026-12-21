@@ -12,7 +12,7 @@ from uuid import uuid4
 from . import git
 from .activity import ActivityLog, Kind
 from .journal import Journal
-from .models import FAILED, Artifact, BudgetExceeded, Outcome, RunStopped, digest, slug
+from .models import FAILED, Artifact, BudgetExceeded, Outcome, Permissions, RunStopped, digest, slug
 from .process import Leash
 from .progress import Progress, tokens
 from .review import Desk
@@ -33,6 +33,7 @@ class Run:
         specs: dict | None = None,
         sandbox: Sandbox | None = None,
         repository: Path | None = None,
+        permissions: Permissions = "safe",
     ):
         self.id = id
         self.directory = directory
@@ -45,6 +46,7 @@ class Run:
         self.specs = specs or {}  # artifact name -> declared output, for re-reading after a review
         self.sandbox = sandbox or Host()  # for units that do not choose one
         self.repository = repository  # .git directory shared by all worktrees
+        self.permissions = permissions
         self.label = digest(str(directory))
         self.leash = Leash(directory / "agents.lock")
         self.artifacts = directory / "artifacts"
