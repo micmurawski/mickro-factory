@@ -1,0 +1,6 @@
+{
+  "name": "research",
+  "version": "0.1.0",
+  "description": "Skills used by the mickro-factory research starter recipe (fac new --starter research): finding and recording sources, and challenging findings.",
+  "license": "MIT"
+}

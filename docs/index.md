@@ -49,6 +49,7 @@ The [concepts](concepts.md) page defines every concept.
 - [Use Codex and Antigravity](guides/other-agents.md)
 - [Give agents skills](guides/skills.md)
 - [The SDLC recipe](guides/sdlc.md)
+- [The research recipe](guides/research.md)
 - [Test recipes without agents](guides/testing.md)
 
 **Reference**

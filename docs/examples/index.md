@@ -8,6 +8,7 @@ calls; set a budget.
 | File | What it does | Calls models |
 | --- | --- | --- |
 | [`sdlc/`](../../src/mickro_factory/starters/sdlc) (`fac new`) | From an interview to reviewed, merged, documented code: interview, spec, plan, tasks, hardening, pull request, release. See [The SDLC recipe](../guides/sdlc.md). | yes |
+| [`research/`](../../src/mickro_factory/starters/research) (`fac new --starter research`) | From a question to a cited report: an interview, layers of parallel explorers each challenged by an adversarial critic, an audited report. See [The research recipe](../guides/research.md). | yes |
 | [`software_factory.py`](../../examples/software_factory.py) | A whole factory with scripted agents, real git, checks, approvals and scheduling. | no |
 | [`fitness_coach.py`](../../examples/fitness_coach.py) | An interactive interview in a terminal window, then a plan; with `--env-file`, both agents run in Docker. | yes |
 
@@ -36,5 +37,6 @@ and run it in a git repository with `fac run factory.py`.
 | 9. Many tasks at once | `TaskFile`, `each`, `Merge`, `tasks.md` | [Split work into tasks](../guides/tasks.md) |
 | 10. The whole factory | everything together | [Concepts](../concepts.md) |
 | 11. A complete SDLC | `examples/sdlc/`, `Pass`, `Prompts`, plugins | [The SDLC recipe](../guides/sdlc.md) |
-| 12. Reusable prompts | `PromptTemplate` | [Write a recipe](../guides/recipes.md#reusable-prompts) |
-| 13. Try it without agents | `Scripted`, `isolate=False` | [Test recipes without agents](../guides/testing.md) |
+| 12. Deep research | `examples/research/`, layers built in a loop, `Check` functions, `session="fresh"` | [The research recipe](../guides/research.md) |
+| 13. Reusable prompts | `PromptTemplate` | [Write a recipe](../guides/recipes.md#reusable-prompts) |
+| 14. Try it without agents | `Scripted`, `isolate=False` | [Test recipes without agents](../guides/testing.md) |
