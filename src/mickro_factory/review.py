@@ -65,7 +65,24 @@ class Ticket:
         if not file.exists():
             directory.mkdir(parents=True, exist_ok=True)
             _write(file, request.model_dump_json(indent=2))
-        return cls(file)
+            return cls(file)
+        ticket = cls(file)
+        if ticket.decision is None:
+            ticket._update_commands(request)
+        return ticket
+
+    def _update_commands(self, request: Request) -> None:
+        """A resumed run may start conversations differently, e.g. with other permissions."""
+        old = self.request
+        new = old.model_copy(update={"start": request.start, "chat": request.chat, "stop": request.stop})
+        if new == old:
+            return
+        times = self.file.stat()  # when it was first asked; a finished conversation is recognised by it
+        temporary = self.file.with_name(f".{self.file.name}.{uuid4().hex}")
+        temporary.write_text(new.model_dump_json(indent=2), encoding="utf-8")
+        os.utime(temporary, ns=(times.st_atime_ns, times.st_mtime_ns))
+        temporary.replace(self.file)
+        self.request = new
 
     @property
     def decision(self) -> Decision | None:

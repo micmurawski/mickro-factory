@@ -6,11 +6,18 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, Field
 
 DONE, REVISE, BLOCKED, EXHAUSTED, FAILED, INCOMPLETE = "done", "revise", "blocked", "exhausted", "failed", "incomplete"
+
+# What agents may do without asking, for a whole run:
+#   safe    what the recipe allows; anything else asks a person, or is refused when nobody is there
+#   auto    the agent's own automatic review decides about the rest
+#   unsafe  everything, with no checks
+Permissions = Literal["safe", "auto", "unsafe"]
+PERMISSIONS: tuple[Permissions, ...] = get_args(Permissions)
 
 
 class RunStopped(Exception):

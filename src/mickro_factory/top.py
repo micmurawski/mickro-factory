@@ -7,6 +7,7 @@ affect the run; `fac watch` and `fac review` take over the terminal when asked.
 from __future__ import annotations
 
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -379,11 +380,19 @@ class Top(App):
     def hand_over(self, command: list[str]) -> None:
         """Let another command use the terminal, then come back."""
         with self.suspend():
+            # asyncio.run()'s SIGINT handler cancels the app task on Ctrl-C, which would exit fac top
+            # after returning. A Python no-op handler ignores SIGINT in the parent while exec resets
+            # it to SIG_DFL in the child (unlike SIG_IGN).
+            previous = signal.signal(signal.SIGINT, lambda *_: None)
             try:
-                subprocess.run(command, check=False)
-                input("\nPress Enter to return to fac top. ")
+                result = subprocess.run(command, check=False)
+                if result.returncode not in (130, -signal.SIGINT):
+                    signal.signal(signal.SIGINT, signal.default_int_handler)
+                    input("\nPress Enter to return to fac top. ")
             except (KeyboardInterrupt, EOFError):
                 pass
+            finally:
+                signal.signal(signal.SIGINT, previous)
         self.poll()
 
 

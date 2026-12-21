@@ -1,6 +1,8 @@
 import asyncio
 import io
+import os
 import sys
+from contextlib import nullcontext
 
 import pytest
 from conftest import step
@@ -121,5 +123,39 @@ def test_top_shows_a_finished_run_with_its_clock_stopped(go, tmp_path):
             assert app.selected == "tasks/a"
             details = plain(app.details(app.current()))
             assert "body" in details and "done" in details and "needed by: b" in details
+
+    asyncio.run(scenario())
+
+
+def test_top_returns_after_ctrl_c_in_handed_over_command(tmp_path, monkeypatch):
+    running(tmp_path)
+    app = Top(tmp_path, tmp_path.parent)
+    seen_inputs: list[str] = []
+    monkeypatch.setattr("builtins.input", lambda prompt="": seen_inputs.append(prompt) or "")
+    monkeypatch.setattr(app, "suspend", nullcontext)
+
+    # Simulate Ctrl-C hitting both parent (asyncio.run SIGINT handler) and child.
+    interrupted = [
+        sys.executable,
+        "-c",
+        (
+            "import os, signal; "
+            "assert signal.getsignal(signal.SIGINT) is signal.default_int_handler; "
+            f"os.kill({os.getpid()}, signal.SIGINT); "
+            "raise SystemExit(130)"
+        ),
+    ]
+    normal = [sys.executable, "-c", "pass"]
+
+    async def scenario():
+        async with app.run_test(size=(120, 24)) as pilot:
+            await pilot.pause()
+            app.hand_over(interrupted)
+            await pilot.pause()  # Fails with CancelledError/KeyboardInterrupt if SIGINT cancelled main_task.
+            assert seen_inputs == []
+            app.hand_over(normal)
+            await pilot.pause()
+            assert len(seen_inputs) == 1
+            await pilot.press("q")
 
     asyncio.run(scenario())

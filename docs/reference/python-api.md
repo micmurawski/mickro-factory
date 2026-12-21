@@ -50,7 +50,8 @@ The flow as a Mermaid flowchart, as `fac check` prints it.
 
 ```python
 await Flow.run(inputs=None, *, workspace=".", run_id=None, isolate=True, budget_usd=None,
-               budget_tokens=None, sandbox=None, terminal=None, home=None, progress=True) -> RunResult
+               budget_tokens=None, sandbox=None, terminal=None, home=None, progress=True,
+               permissions="safe") -> RunResult
 ```
 
 | Argument | Meaning |
@@ -60,6 +61,7 @@ await Flow.run(inputs=None, *, workspace=".", run_id=None, isolate=True, budget_
 | `run_id` | Name of the run; an existing unfinished run is resumed. Default: 8 random hex digits. |
 | `isolate` | Work on branch `factory/<run-id>/main` in its own worktree (`True`), or in `workspace` itself. |
 | `budget_usd`, `budget_tokens` | Stop starting agent turns past these; see [budgets](../guides/budgets.md). |
+| `permissions` | What agents may do without asking: `"safe"`, `"auto"` or `"unsafe"`; see [permissions](../guides/permissions.md). |
 | `sandbox` | Default sandbox for every agent and command that sets none; overrides the flow's. |
 | `terminal` | Where windows for people open (default: `DefaultTerminal`). |
 | `home` | Where runs are stored (default: `$MICKRO_FACTORY_HOME`, else `~/.mickro-factory`). |

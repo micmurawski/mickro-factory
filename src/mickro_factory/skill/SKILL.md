@@ -2,7 +2,7 @@
 name: mickro-factory
 description: Install the mickro-factory CLI (`fac`) and author recipes, the Python files that wire AI agents, checks and people into a software factory, starting from the bundled SDLC or deep-research starter. Use when someone wants to install mickro-factory or fac, set up a software factory or agent pipeline for a project, build a deep-research pipeline (fan-out explorers with an adversarial critic), write or change a recipe or factory.py, wire Step, Check, Human, Merge or each into a Flow, or run, resume and watch a factory.
 metadata:
-  version: 0.3.3
+  version: 0.3.4
 ---
 
 # mickro-factory
@@ -11,7 +11,7 @@ mickro-factory turns a Python expression into a software factory: agents do the 
 people approve it, and work that isn't good enough goes back. A **recipe** is a Python file that defines
 one `Flow`; `fac` runs it.
 
-This skill matches mickro-factory 0.3.3 (see `version` above). If `fac --version` reports another
+This skill matches mickro-factory 0.3.4 (see `version` above). If `fac --version` reports another
 version, run `fac skill install` to get the skill that matches it.
 
 ## Install the CLI
@@ -179,7 +179,8 @@ yourself unless asked: runs call agents and cost money.
   with no `-` route ends the run with that outcome.
 - **Permissions.** `Claude()` may edit files; every command it may run goes in `allowed_tools`, such as
   `["Bash(pytest *)"]`. Skills: `Claude(plugins=["path/to/plugin"], skills=["plugin:skill"],
-  allowed_tools=["Skill"])`.
+  allowed_tools=["Skill"])`. `fac run --permissions auto` lets the agent's automatic review decide about
+  the rest; suggest `--permissions unsafe` only with a sandbox.
 - **Expressions do nothing on their own.** Only what is passed to `Flow(...)` runs. Define exactly one
   flow per file, or run a specific one with `fac run recipe.py:name`.
 - **Prompts are plain strings.** Keep long ones as Markdown files in a `prompts/` folder beside the

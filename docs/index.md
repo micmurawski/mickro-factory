@@ -45,6 +45,7 @@ The [concepts](concepts.md) page defines every concept.
 - [Watch a run](guides/watching.md)
 - [Budget tokens and dollars](guides/budgets.md)
 - [Resume and recover](guides/resuming.md)
+- [Choose what agents may do without asking](guides/permissions.md)
 - [Run agents in a sandbox](guides/sandboxes.md)
 - [Use Codex and Antigravity](guides/other-agents.md)
 - [Give agents skills](guides/skills.md)

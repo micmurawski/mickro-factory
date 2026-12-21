@@ -9,10 +9,10 @@ fac [--home DIR] [--version] COMMAND      (also installed as: mickro-factory)
 
 | Command | Does |
 | --- | --- |
-| `run RECIPE.PY[:FLOW] [--id ID] [--workspace DIR] [--input NAME=VALUE …] [--budget USD] [--budget-tokens N] [--in-place] [--quiet]` | Start a recipe, or continue an interrupted run. |
+| `run RECIPE.PY[:FLOW] [--id ID] [--workspace DIR] [--input NAME=VALUE …] [--budget USD] [--budget-tokens N] [--permissions MODE] [--in-place] [--quiet]` | Start a recipe, or continue an interrupted run. |
 | `new [DIRECTORY] [--starter sdlc\|research]` | Start a recipe from a starter, in a new folder. |
 | `check RECIPE.PY[:FLOW] [--input NAME=VALUE …]` | Validate a recipe without running anything, and print its graph. |
-| `resume [--id ID] [--budget USD] [--budget-tokens N] [--quiet]` | Continue an unfinished run where it stopped. |
+| `resume [--id ID] [--budget USD] [--budget-tokens N] [--permissions MODE] [--quiet]` | Continue an unfinished run where it stopped. |
 | `list runs` | Every run: id, flow, state, start time and cost. |
 | `list agents [--id ID]` | Every step and task of a run: state, stage, round, time and cost. |
 | `watch [AGENT] [--id ID] [--all]` | Follow an agent live, or look back at what it did. |
@@ -28,7 +28,8 @@ Ctrl-C exits with 130.
 
 ```text
 fac run RECIPE.PY[:FLOW] [--id ID] [--workspace DIR] [--input NAME=VALUE …]
-        [--budget USD] [--budget-tokens N] [--in-place] [--quiet]
+        [--budget USD] [--budget-tokens N] [--permissions safe|auto|unsafe]
+        [--in-place] [--quiet]
 ```
 
 | Option | Meaning |
@@ -39,6 +40,7 @@ fac run RECIPE.PY[:FLOW] [--id ID] [--workspace DIR] [--input NAME=VALUE …]
 | `--input NAME=VALUE` | A run input, available to steps as the artifact `NAME`. Repeat for more. |
 | `--budget USD` | Stop starting agent turns after spending this many dollars. |
 | `--budget-tokens N` | Stop starting agent turns after using this many tokens. |
+| `--permissions MODE` | What agents may do without asking: `safe` (default), `auto` or `unsafe`. See [permissions](../guides/permissions.md). |
 | `--in-place` | Work in the directory itself, without git isolation. `each` with worktrees is not possible then. |
 | `--quiet` | Hide the progress display. Requests for a person are still printed. |
 
@@ -73,8 +75,11 @@ error, as it would be for `fac run`.
 ## fac resume
 
 ```text
-fac resume [--id ID] [--budget USD] [--budget-tokens N] [--quiet]
+fac resume [--id ID] [--budget USD] [--budget-tokens N] [--permissions safe|auto|unsafe] [--quiet]
 ```
+
+`--permissions` changes the mode for the rest of the run, including a conversation that is still waiting
+for you; without it the run keeps the mode it had.
 
 Continues a run with the recipe, working directory and limits from its `launch.json`. Without `--id`,
 the most recent run that is neither finished nor running. New `--budget` or `--budget-tokens` values

@@ -3,11 +3,12 @@
 import asyncio
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from mickro_factory import Antigravity, Codex, Turn
+from mickro_factory import Antigravity, Claude, Codex, Turn
 from mickro_factory.models import TransientError, UsageLimitReached
 from mickro_factory.process import Leash
 from mickro_factory.sandbox import Docker, Host, Launcher, Room
@@ -178,3 +179,35 @@ def test_a_dollar_budget_says_which_steps_it_cannot_count(tmp_path, capsys):
     assert asyncio.run(flow.run(budget_usd=0, **options)).status == "budget"  # stops before any agent starts
     err = capsys.readouterr().err
     assert "Note: code report tokens, not dollars" in err and "review" not in err.split("Note:")[1].split(".")[0]
+
+
+def test_permissions_of_a_run_reach_every_harness(tmp_path):
+    def commands(harness, permissions):
+        turn = replace(make_turn(tmp_path), permissions=permissions)
+        asyncio.run(harness.run(turn))
+        return args(tmp_path), harness.start_command(turn), harness.chat_command(turn)
+
+    answer = '{"type":"result","structured_output":{"status":"done","feedback":"","summary":""}}'
+    claude = fake(tmp_path / "claude", answer)
+    for permissions, mode in (("safe", "acceptEdits"), ("auto", "auto"), ("unsafe", "bypassPermissions")):
+        for command in commands(Claude(executable=claude), permissions):
+            assert command[command.index("--permission-mode") + 1] == mode
+        for command in commands(Claude(executable=claude, permission_mode="plan"), permissions):
+            assert command[command.index("--permission-mode") + 1] == "plan"
+
+    codex = fake(tmp_path / "codex", CODEX_OK)
+    for command in commands(Codex(executable=codex), "auto"):
+        assert {'approval_policy="on-request"', 'approvals_reviewer="auto_review"'} <= set(command)
+        assert 'sandbox_mode="workspace-write"' in command
+    for command in commands(Codex(executable=codex), "unsafe"):
+        assert {'approval_policy="never"', 'sandbox_mode="danger-full-access"'} <= set(command)
+    for command in commands(Codex(executable=codex, sandbox="read-only"), "unsafe"):
+        assert 'sandbox_mode="read-only"' in command
+
+    agy, skip = fake(tmp_path / "agy", AGY_OK), "--dangerously-skip-permissions"
+    for command in commands(Antigravity(executable=agy), "auto"):
+        assert command[command.index("--mode") + 1] == "auto" and skip not in command
+    for command in commands(Antigravity(executable=agy, extra_args=[skip]), "unsafe"):
+        assert command.count(skip) == 1
+    for command in commands(Antigravity(executable=agy, mode="plan"), "unsafe"):
+        assert skip not in command

@@ -61,7 +61,13 @@ class Antigravity:
     price: tuple[float, float] | None = None
 
     def _options(self, turn: Turn) -> list[str]:
-        args = ["--mode", self.mode] if self.mode else []
+        mode, unsafe = self.mode, False
+        if mode != "plan":  # a recipe's read-only agent stays one
+            mode = "auto" if turn.permissions == "auto" else mode
+            unsafe = turn.permissions == "unsafe" and "--dangerously-skip-permissions" not in self.extra_args
+        args = ["--mode", mode] if mode else []
+        if unsafe:
+            args.append("--dangerously-skip-permissions")
         if self.model:
             args += ["--model", self.model]
         if self.effort:
