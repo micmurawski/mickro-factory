@@ -455,6 +455,7 @@ fac top --id shop                              # browse tasks, their progress an
 fac chat --id shop code                        # open an agent's conversation yourself
 fac inbox                                      # what's waiting for you
 fac review --id shop                           # answer it
+fac stop --id shop                             # stop it from another terminal
 fac resume                                     # continue a run that stopped
 fac retry --id shop tasks                      # then resume: tasks that did not finish run again
 ```
@@ -524,7 +525,8 @@ Some things to know:
 
 ## When things go wrong
 
-Stop a run any way you like: Ctrl‑C, closing the window, a crash or a reboot. `fac resume` continues it:
+Stop a run any way you like: Ctrl‑C, closing the window, `fac stop`, a crash or a reboot. `fac resume`
+continues it:
 
 - finished steps aren't repeated;
 - interrupted agents continue their own conversation, and check what they'd already done;

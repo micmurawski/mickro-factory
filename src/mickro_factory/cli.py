@@ -11,13 +11,14 @@ import shlex
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from uuid import uuid4
 
 from rich.console import Console
 
 from .dsl import FlowError, check_name
-from .journal import Journal, RunActive
+from .journal import Journal, RunActive, active
 from .models import BLOCKED, DONE, PERMISSIONS, REVISE
 from .progress import RUNNING
 from .recipe import load_flow
@@ -197,6 +198,31 @@ def _resume(args: argparse.Namespace) -> int:
     os.chdir(launch["cwd"])  # Recipes may contain relative paths.
     print(f"Continuing {args.id}", file=sys.stderr)
     return _run(args)
+
+
+def _stop_run(args: argparse.Namespace) -> int:
+    """Stop a running run as Ctrl-C in its window would: agents are stopped, and the run can be resumed."""
+    if args.id is None:
+        running = [run.run_id for run in load_all(args.home) if run.running]
+        if len(running) != 1:
+            raise FlowError(
+                f"Runs running: {', '.join(running)}. Name one with --id" if running else "No run is running"
+            )
+        args.id = running[0]
+    directory = _run_directory(args.home, args.id)
+    status = load(directory)
+    # The lock, not the pid alone: a pid of a run that crashed may belong to another process by now.
+    if status is None or not status.running or not active(directory):
+        raise FlowError(f"Run {args.id!r} is not running")
+    os.kill(status.pid, signal.SIGTERM)
+    deadline = time.monotonic() + args.wait
+    while active(directory):
+        if time.monotonic() > deadline:
+            print(f"Asked {args.id} to stop; it is still stopping its agents", file=sys.stderr)
+            return 1
+        time.sleep(0.2)
+    print(f"Stopped {args.id}. Continue with: fac resume --id {args.id}", file=sys.stderr)
+    return 0
 
 
 def _retry(args: argparse.Namespace) -> int:
@@ -444,6 +470,10 @@ def _parser() -> argparse.ArgumentParser:
     resume.add_argument("--budget-tokens", type=int, metavar="N", help="new token limit (default: as before)")
     resume.add_argument("--permissions", choices=PERMISSIONS, help="as for fac run (default: as before)")
     resume.add_argument("--quiet", action="store_true", help="hide the progress display")
+
+    stop = add("stop", _stop_run, "stop a running run, as Ctrl-C in its window would; resume it later")
+    stop.add_argument("--id", help="run (default: the one that is running)")
+    stop.add_argument("--wait", type=float, default=60, metavar="SECONDS", help="how long to wait for it to stop")
 
     retry = add("retry", _retry, "run steps again on resume, such as tasks that did not finish")
     retry.add_argument(

@@ -211,6 +211,7 @@ fac top --id shop                # browse tasks and progress (needs the [tui] ex
 fac watch --id shop code         # follow one agent
 fac chat --id shop code          # open an agent's conversation, when it is not working
 fac inbox / fac review           # what waits for a person, and answer it
+fac stop --id shop               # stop a run from another terminal
 fac resume                       # continue a stopped run
 fac retry --id shop tasks        # on resume, run again the tasks that did not finish
 ```
