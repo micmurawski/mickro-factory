@@ -17,6 +17,7 @@ from .models import slug
 
 FILE = "status.json"
 PLANS = "plans"  # one file per each(), with the tasks it was given
+LAUNCH = "launch.json"  # how to start this run again
 
 
 def default_home() -> Path:

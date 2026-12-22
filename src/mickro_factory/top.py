@@ -6,6 +6,7 @@ affect the run; `fac watch` and `fac review` take over the terminal when asked.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -28,7 +29,8 @@ from textual.widgets import DataTable, Footer, Static
 
 from .activity import ActivityReader, Entry
 from .progress import FINISHED, HELD, ICONS, RUNNING, STOPPED, WAITING, clean, clock, limits, money
-from .status import PLANS, AgentStatus, RunStatus, dependents, depths, load, plans
+from .status import LAUNCH, PLANS, AgentStatus, RunStatus, dependents, depths, load, plans
+from .terminal import DefaultTerminal, NoTerminal, TerminalError
 from .watch import MARKS, STYLES, visible, word
 
 POLL_SECONDS = 0.5
@@ -209,7 +211,7 @@ class Session(Screen):
 
 
 class Top(App):
-    """Read-only: polls the run's files and never writes to its directory."""
+    """Polls the run's files. Only T and R change the run, through fac retry and fac resume."""
 
     TITLE = "fac top"
     CSS = """
@@ -230,6 +232,8 @@ class Top(App):
         Binding("r", "review", "review"),
         Binding("c", "chat", "chat"),
         Binding("y", "copy", "copy"),
+        Binding("T", "retry", "retry task"),
+        Binding("R", "resume", "resume"),
         Binding("q", "quit", "quit"),
     ]
 
@@ -244,6 +248,7 @@ class Top(App):
         self._reader = ActivityReader(directory / "activity.jsonl")
         self._seen: tuple[float, float] = (0.0, 0.0)  # modification times of status.json and plans/
         self._shown: str | None = None  # whose activity the panel shows
+        self._retrying: str | None = None  # the task T was pressed on once, to be confirmed
 
     def compose(self) -> ComposeResult:
         yield Static(id="head")
@@ -505,9 +510,57 @@ class Top(App):
                 return
         self.notify("Nothing needs you.")
 
-    def command(self, action: str, agent: str) -> list[str]:
+    def command(self, action: str, *arguments: str) -> list[str]:
         base = [sys.executable, "-m", "mickro_factory", "--home", str(self.home), action]
-        return [*base, "--id", self.status.run_id, agent]
+        return [*base, "--id", self.status.run_id, *arguments]
+
+    def action_retry(self) -> None:
+        """Run the selected task again on the next resume, after a second T. See fac retry."""
+        line = self.inspected()
+        each = next((parent for _, parent in self.status.walk() if line and line.agent in parent.tasks), None)
+        if each is None:
+            self.notify("Select a task to retry it.")
+            return
+        if self.status.running:
+            self.notify("The run is running. Stop it first: Ctrl-C in its window.")
+            return
+        task, target = line.agent, f"{each.name}[{line.agent.name}]"
+        if self._retrying != target:
+            self._retrying = target
+            users = sorted(dependents({t.name: t.needs for t in each.tasks}, task.name))
+            again = f" and {', '.join(users)}, which depend on it" if users and task.outcome == "done" else ""
+            self.notify(f"Press T again to run {task.name}{again} again on the next resume.")
+            self.set_timer(5, lambda: setattr(self, "_retrying", None))
+            return
+        self._retrying = None
+        result = subprocess.run(self.command("retry", target), capture_output=True, text=True, check=False)
+        if result.returncode:
+            self.notify(clean(result.stderr.strip().removeprefix("fac: ")), severity="error")
+        else:
+            self.notify(f"{task.name} runs again on the next resume. Press R to resume.")
+
+    def action_resume(self) -> None:
+        """Continue the run in a new terminal window, or in this one if no window can be opened."""
+        if self.status.running:
+            self.notify("The run is running.")
+            return
+        if self.status.result == "done":
+            self.notify("The run has finished.")
+            return
+        if not (launch := self.directory / LAUNCH).exists():
+            self.notify("This run was started from Python: run that script again.")
+            return
+        command = self.command("resume")
+        if isinstance(DefaultTerminal.backend, NoTerminal):
+            self.hand_over(command)
+            return
+        try:
+            cwd = Path(json.loads(launch.read_text(encoding="utf-8"))["cwd"])
+            DefaultTerminal.open(command, cwd=cwd, title=f"fac resume {self.status.run_id}")
+        except TerminalError as exc:
+            self.notify(str(exc), severity="error")
+            return
+        self.notify("Resuming in a new window.")
 
     def action_watch(self) -> None:
         if line := self.inspected():

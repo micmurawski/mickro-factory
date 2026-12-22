@@ -468,7 +468,8 @@ tasks they need, with what they still wait for.
 acceptance criteria, the progress its agent reported, dependencies, every round of each stage, its
 session ids, and what its agent is doing. Press Enter to read the whole session, `y` to copy it or the
 text you selected with the mouse, `n` for the next task that needs you, `f` to filter, `w` to follow an
-agent, `c` to open its conversation, `r` to answer a review, and `q` to quit. It needs one extra package: `pip install 'mickro-factory[tui]'`.
+agent, `c` to open its conversation, `r` to answer a review, `T` to run a task again, `R` to resume
+the run, and `q` to quit. It needs one extra package: `pip install 'mickro-factory[tui]'`.
 
 From Python:
 

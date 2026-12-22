@@ -50,6 +50,16 @@ Don't approve `help` to get there: a run that ended `done` cannot be resumed.
 
 The run must not be running. A step that never ended needs no retry: resuming continues it.
 
+To run one task again, finished or not, name it as `each[task]`, or press `T` on it in `fac top`:
+
+```sh
+fac retry --id shop 'tasks[parser]'
+```
+
+It starts a new conversation in the task's worktree, which keeps its earlier work, and merges again.
+The tasks that depend on it run again too, since what they built on may change, and so does every step
+after the `each`. The other tasks are replayed.
+
 ## Open an agent's conversation
 
 `fac resume` continues interrupted conversations by itself; you never need to give it a session id. To

@@ -565,3 +565,48 @@ def test_task_files_of_an_earlier_run_do_not_join_the_new_plan(go, tmp_path):
     assert ids(write("c"), "done", run_id="r2") == ["c"]
     (tmp_path / "work/tasks/tasks.md").write_text("# Mine")
     assert ids(write("d"), "done", run_id="r3") == ["c", "d"]  # without our index, these are not ours to delete
+
+
+def test_one_task_runs_again_even_if_it_finished_and_so_do_its_dependents(go, tmp_path, capsys):
+    from mickro_factory.cli import main
+
+    order = []
+    body, agent = step("body", lambda turn: order.append(turn.inputs["task"]["id"]) or "done", inputs=["task"])
+    tasks = each(body, over="tasks", isolation="shared")
+    flow = Flow(tasks >> Human("ok"))
+    person = Person(lambda request: ("blocked", "not yet"))
+    inputs = {"tasks": [task("b", "a"), task("a"), task("free")]}
+    home = ["--home", str(tmp_path / "home")]
+    assert go(flow, inputs, terminal=person).status == "blocked" and sorted(order) == ["a", "b", "free"]
+
+    assert main([*home, "retry", "--id", "r1", "tasks[nope]"]) == 2 and "no task 'nope'" in capsys.readouterr().err
+    assert main([*home, "retry", "--id", "r1", "ok[a]"]) == 2 and "not an each()" in capsys.readouterr().err
+    assert main([*home, "retry", "--id", "r1", "tasks[a]"]) == 0
+    assert go(flow, inputs, terminal=person).status == "blocked"
+    assert sorted(order) == ["a", "a", "b", "b", "free"] and len(person.seen) == 2
+    again = [turn for turn in agent.turns if turn.inputs["task"]["id"] == "a"]
+    assert not again[1].resume and again[1].session_id != again[0].session_id
+
+
+def test_a_finished_task_runs_again_in_its_worktree_and_merges_again(go, repo, tmp_path):
+    from mickro_factory.cli import main
+
+    runs = []
+
+    def work(turn):
+        runs.append(turn.inputs["task"]["id"])
+        (turn.cwd / f"{turn.inputs['task']['id']}.txt").write_text(f"round {runs.count(turn.inputs['task']['id'])}\n")
+        return "done"
+
+    body, _ = step("body", work, inputs=["task"])
+    flow = Flow(each(body * Merge(), over="tasks") >> Human("ok"))
+    person = Person(lambda request: ("blocked", "not yet"))
+    options = {"workspace": repo, "isolate": True, "terminal": person}
+    inputs = {"tasks": [task("one"), task("two")]}
+    result = go(flow, inputs, **options)
+    assert result.status == "blocked" and git(repo, "show", f"{result.branch}:one.txt") == "round 1\n"
+    assert main(["--home", str(tmp_path / "home"), "retry", "--id", "r1", "tasks[one]"]) == 0
+    result = go(flow, inputs, **options)
+    assert result.status == "blocked" and runs == ["one", "two", "one"]
+    assert git(repo, "show", f"{result.branch}:one.txt") == "round 2\n"
+    assert git(repo, "stash", "list") == ""

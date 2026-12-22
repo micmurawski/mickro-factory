@@ -5,11 +5,14 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
 from .models import DONE, FAILED, REVISE, Outcome
+
+TASK = re.compile(r"(.+)\[([^\[\]/]+)\]")  # each[task], as fac retry takes it
 
 
 class RunActive(RuntimeError):
@@ -64,7 +67,14 @@ class Journal:
             self.unpriced = self.unpriced or not event.get("priced", True)
         elif kind == "retry":
             # Forget how the step ended, so it runs again; a new start and end are recorded as usual.
-            forgotten = [key for key, o in self._ended.items() if key[0] == event["path"] and o.status != DONE]
+            path, task = event["path"], event.get("task")
+            if task is None:
+                forgotten = [key for key, o in self._ended.items() if key[0] == path and o.status != DONE]
+            else:  # One task of an each, finished or not, and the each: its steps start a new conversation.
+                inside = f"{path}[{task}]"
+                forgotten = [key for key in self._ended if key[0] in {path, inside} or key[0].startswith(f"{inside}/")]
+                for key in [key for key in self._sessions if key[0] == inside or key[0].startswith(f"{inside}/")]:
+                    del self._sessions[key]
             for key in forgotten:
                 del self._ended[key]
                 self._retried.add(key)
@@ -115,7 +125,22 @@ class Journal:
 
     def retry(self, path: str) -> None:
         """Forget how step `path` ended, so that the next attempt runs it again, and everything after it.
-        Within an `each`, tasks that finished are replayed; the others run again."""
+        Within an `each`, tasks that finished are replayed; the others run again.
+
+        `each[task]` names one task of an each, which runs again even if it finished, in a new conversation
+        in its worktree; the tasks that depend on it run again too, since what they built on changed."""
+        if task := TASK.fullmatch(path):
+            each, id = task.groups()
+            ends = [o for (step, _), o in self._ended.items() if step == each]
+            if not any(step.startswith(f"{each}[") for step, _ in self._ended):
+                raise ValueError(f"{each!r} is not an each() whose tasks ran")
+            if not ends:
+                raise ValueError(f"{each!r} has not ended: resuming continues it, {id} included")
+            known = any(step.startswith(f"{path}/") for step, _ in self._ended)
+            if not known and all(o.status == DONE for o in ends):
+                raise ValueError(f"{each!r} has no task {id!r}")
+            self.emit("retry", path=each, task=id)
+            return
         if path not in (steps := self.moved_on()):
             known = (
                 f"Steps to retry: {', '.join(steps)}" if steps else "No step needs it: resuming runs failed steps again"

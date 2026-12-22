@@ -92,7 +92,12 @@ is what works over SSH.
 | `w` | Follow the selected agent with `fac watch`. |
 | `r` | Answer the selected agent's request with `fac review`. |
 | `c` | Open its conversation with `fac chat`, when it is not working. |
+| `T` | Run the selected task again on the next resume, finished or not, with `fac retry` (press twice). |
+| `R` | Resume the run with `fac resume`: in a new window where `fac` can open one (Ghostty), else here. |
 | `q` | Quit. |
+
+`T` and `R` are the only keys that change the run. `T` needs the run stopped (Ctrl-C in its window); after it,
+`R` continues the run with the task to run again.
 
 ## From Python
 

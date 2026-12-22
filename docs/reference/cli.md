@@ -92,6 +92,7 @@ same `run_id`.
 
 ```text
 fac retry [STEP …] [--id ID]
+fac retry 'EACH[TASK]' [--id ID]
 ```
 
 Forgets how each `STEP` ended, so that `fac resume` runs it again, and everything after it. Only a step
@@ -99,6 +100,10 @@ that ended without success and that the flow went on from can be retried, such a
 ended `incomplete` and `help` was asked; without `STEP`, lists those. Within an `each`, tasks that
 finished are replayed. Fails if the run is running or ended `done`. See
 [resuming](../guides/resuming.md#run-a-step-again).
+
+`EACH[TASK]`, such as `tasks[parser]`, names one task: it runs again on the next resume even if it
+finished, with a new conversation in its own worktree, and merges again. Tasks that depend on it run
+again too, and so does everything after the `each`. Quote it, since shells read brackets.
 
 ## fac list
 
