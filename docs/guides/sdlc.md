@@ -39,7 +39,9 @@ interview >> spec * review * approve >> plan * review * approve >> each task
   >> hardening >> pull request * approve >> release plan * approve >> deploy >> monitor
 ```
 
-If some tasks can't be finished, `help` asks you what to do.
+If some tasks can't be finished, `help` asks you what to do. To try them again once you have fixed
+the cause, block `help`, then `fac retry tasks` and `fac resume`: finished tasks are kept
+([resuming](resuming.md#run-a-step-again)).
 
 ## Adapt it
 

@@ -35,6 +35,7 @@ class Journal:
         self._ended: dict[tuple[str, str], Outcome] = {}
         self._times: Counter[tuple[str, str]] = Counter()
         self._started: set[tuple[str, str]] = set()
+        self._retried: set[tuple[str, str]] = set()  # forgotten ends, so not an interrupted attempt
         self._causes: set[str] = set()
         self._sessions: dict[tuple[str, str], str] = {}
         try:
@@ -61,9 +62,16 @@ class Journal:
             self.spent += event["usd"]
             self.tokens += event.get("tokens", 0)
             self.unpriced = self.unpriced or not event.get("priced", True)
+        elif kind == "retry":
+            # Forget how the step ended, so it runs again; a new start and end are recorded as usual.
+            forgotten = [key for key, o in self._ended.items() if key[0] == event["path"] and o.status != DONE]
+            for key in forgotten:
+                del self._ended[key]
+                self._retried.add(key)
         elif kind in {"step_start", "step_end"}:
             key = event["path"], event["cause"]
             self._causes.add(event["cause"])
+            self._retried.discard(key)
             if kind == "step_end":
                 self._times[key] += 1
                 self._ended[key] = Outcome.model_validate(event["outcome"])
@@ -94,7 +102,26 @@ class Journal:
 
     def interrupted(self, path: str, cause: str) -> bool:
         """Whether a previous process started this step and never finished it."""
-        return (path, cause) in self._started and (path, cause) not in self._ended
+        key = path, cause
+        return key in self._started and key not in self._ended and key not in self._retried
+
+    def moved_on(self) -> list[str]:
+        """Steps that ended without success and that the flow went on from, such as an `each` that ended
+        `incomplete` and was routed to a person: resuming replays them rather than trying them again."""
+        steps = [
+            path for (path, _), o in self._ended.items() if o.status not in {DONE, REVISE} and o.id in self._causes
+        ]
+        return list(dict.fromkeys(steps))
+
+    def retry(self, path: str) -> None:
+        """Forget how step `path` ended, so that the next attempt runs it again, and everything after it.
+        Within an `each`, tasks that finished are replayed; the others run again."""
+        if path not in (steps := self.moved_on()):
+            known = (
+                f"Steps to retry: {', '.join(steps)}" if steps else "No step needs it: resuming runs failed steps again"
+            )
+            raise ValueError(f"{path!r} is not a step to retry. {known}")
+        self.emit("retry", path=path)
 
     def unfinished_session(self, path: str, cause: str) -> str | None:
         """The conversation of an attempt at this step that was interrupted or failed."""

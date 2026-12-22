@@ -79,6 +79,6 @@ Released = ReleasePlan * Human("approve-release", "Fill in the TODOs in RELEASE.
 
 factory = Flow(
     Interview >> Specified >> Planned >> Built >> Hardened >> Proposed >> Released >> Deploy >> Monitor,
-    Built - "incomplete" >> Human("help", "Some tasks did not finish. See why, then fix them or stop."),
+    Built - "incomplete" >> Human("help", "Some tasks did not finish. Fix the cause, block, fac retry tasks, resume."),
     name="sdlc",
 )

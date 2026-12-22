@@ -455,6 +455,7 @@ fac top --id shop                              # browse tasks, their progress an
 fac inbox                                      # what's waiting for you
 fac review --id shop                           # answer it
 fac resume                                     # continue a run that stopped
+fac retry --id shop tasks                      # then resume: tasks that did not finish run again
 ```
 
 While it runs you see every step and task, its round, time and cost, such as `$0.42 · 152k tok`: dollars
@@ -527,6 +528,10 @@ Stop a run any way you like: Ctrl‑C, closing the window, a crash or a reboot. 
 - no agent of the old run is left running;
 - network errors are retried; if you hit your usage limit, the run stops with `usage limit` and, for
   Claude, tells you when the limit resets. Run `fac resume` then.
+
+A step the flow went on from keeps its outcome: tasks that did not finish and were handed to `help`
+stay unfinished. Once you have fixed the cause, block `help`, run `fac retry tasks` and resume; only
+the unfinished tasks run again.
 
 An agent may have done something outside the workspace just before a crash, such as opening a pull
 request. Steps like that should check first.

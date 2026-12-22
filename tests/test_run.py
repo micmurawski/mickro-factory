@@ -406,3 +406,46 @@ def test_pass_is_a_placeholder_that_is_done(go, tmp_path):
     assert "Placeholder, nothing ran: deploy to staging" in log
     with pytest.raises(FlowError, match="never ends with 'revise'"):
         Flow(before >> Pass("deploy") - "revise" >> after)
+
+
+def test_tasks_that_did_not_finish_are_retried_after_help(go, tmp_path, capsys):
+    from mickro_factory.cli import main
+
+    order = []
+
+    def work(turn):
+        id = turn.inputs["task"]["id"]
+        order.append(id)
+        return "blocked" if id == "a" and order.count("a") == 1 else "done"
+
+    body, _ = step("body", work, inputs=["task"])
+    after, later = step("after")
+    tasks = each(body, over="tasks", isolation="shared")
+    flow = Flow(tasks >> after, tasks - "incomplete" >> Human("help"))
+    person = Person(lambda request: ("blocked", "fixed the cause, retrying"))
+    inputs = {"tasks": [task("b", "a"), task("a"), task("free")]}
+    home = ["--home", str(tmp_path / "home")]
+    assert go(flow, inputs, terminal=person).status == "blocked"
+    assert go(flow, inputs, terminal=person).status == "blocked"  # Resuming asks again; the tasks are kept.
+    assert sorted(order) == ["a", "free"] and len(person.seen) == 2
+
+    assert main([*home, "retry", "--id", "r1"]) == 0 and capsys.readouterr().out == "tasks\n"
+    assert main([*home, "retry", "--id", "r1", "after"]) == 2
+    assert "Steps to retry: tasks" in capsys.readouterr().err
+    assert main([*home, "retry", "--id", "r1", "tasks"]) == 0
+    assert go(flow, inputs, terminal=person).status == "done"
+    assert sorted(order) == ["a", "a", "b", "free"] and len(person.seen) == 2 and len(later.turns) == 1
+    assert main([*home, "retry", "--id", "r1"]) == 2 and "already finished" in capsys.readouterr().err
+
+
+def test_a_retried_step_is_not_an_interrupted_one(tmp_path):
+    journal = Journal(tmp_path)
+    journal.emit("step_start", path="tasks", cause="c")
+    journal.emit("step_end", path="tasks", cause="c", outcome={"status": "incomplete", "id": "o"})
+    journal.emit("step_start", path="help", cause="o")
+    journal.retry("tasks")
+    journal.close()
+    journal = Journal(tmp_path)  # As a resume reads it.
+    assert journal.replay("tasks", "c") is None and not journal.interrupted("tasks", "c")
+    assert journal.moved_on() == [] and journal.interrupted("help", "o")
+    journal.close()

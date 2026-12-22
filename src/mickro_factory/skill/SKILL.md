@@ -209,6 +209,7 @@ fac top --id shop                # browse tasks and progress (needs the [tui] ex
 fac watch --id shop code         # follow one agent
 fac inbox / fac review           # what waits for a person, and answer it
 fac resume                       # continue a stopped run
+fac retry --id shop tasks        # on resume, run again the tasks that did not finish
 ```
 
 Work happens on the branch `factory/<run-id>/main`; the checkout is never touched. Runs, prompts and
