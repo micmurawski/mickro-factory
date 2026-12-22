@@ -10,7 +10,7 @@ fac [--home DIR] [--version] COMMAND      (also installed as: mickro-factory)
 | Command | Does |
 | --- | --- |
 | `run RECIPE.PY[:FLOW] [--id ID] [--workspace DIR] [--input NAME=VALUE …] [--budget USD] [--budget-tokens N] [--permissions MODE] [--in-place] [--quiet]` | Start a recipe, or continue an interrupted run. |
-| `new [DIRECTORY] [--starter sdlc\|research]` | Start a recipe from a starter, in a new folder. |
+| `new [DIRECTORY] [--starter sdlc\|sdlc-github-review\|pull-requests\|research]` | Start a recipe from a starter, in a new folder. |
 | `check RECIPE.PY[:FLOW] [--input NAME=VALUE …]` | Validate a recipe without running anything, and print its graph. |
 | `resume [--id ID] [--budget USD] [--budget-tokens N] [--permissions MODE] [--quiet]` | Continue an unfinished run where it stopped. |
 | `stop [--id ID] [--wait SECONDS]` | Stop a running run as Ctrl-C in its window would; resume it later. |
@@ -54,7 +54,7 @@ run directory for `fac resume`.
 ## fac new
 
 ```text
-fac new [DIRECTORY] [--starter sdlc|research]
+fac new [DIRECTORY] [--starter sdlc|sdlc-github-review|pull-requests|research]
 ```
 
 Copies a starter recipe into `DIRECTORY` (default `factory`), which must be new or empty, and prints
