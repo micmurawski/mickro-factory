@@ -1,4 +1,4 @@
-Review the change for this task. Do not edit any file.
+Review the change for this task, with the code-review skill. Do not edit any file.
 
 Do not trust the summary: read the diff and the tests yourself.
 1. Spec compliance: is every acceptance criterion met and tested? Is anything missing,

@@ -12,14 +12,15 @@ from mickro_factory import Check, Flow, Human, Pass, Step, TaskFile, agent, each
 # Your environment (more settings are at the top of pull_requests.py) ---------------------
 TESTS = "pytest -q"
 COMMANDS = ["Bash(pytest *)"]  # what the coding agent may run, besides reading and editing
+READS = ["Read", "Grep", "Glob", "Bash(git diff *)", "Bash(git log *)", "Bash(git show *)", "Bash(git status *)"]
 HARNESS = os.environ.get("MF_HARNESS", "claude")  # claude, codex, antigravity or opencode
 
 Release = Pass("release", "tag a version and publish it, now that every pull request is merged")
 
 
-def worker(*, runs: list[str] = ()):
+def worker(skill: str | None = None, *, runs: list[str] = READS):
     """An agent of the chosen harness. It may read the workspace, and run what it is allowed to."""
-    return agent(harness=HARNESS, allowed=runs)
+    return agent(skill, harness=HARNESS, allowed=runs)
 
 
 # The steps -------------------------------------------------------------------------------

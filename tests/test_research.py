@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 import mickro_factory
-from mickro_factory import Claude, Reply, Scripted, Step
+from mickro_factory import Claude, Codex, Reply, Scripted, Step
 from mickro_factory.review import pending
 
 RECIPE = Path(__file__).resolve().parents[1] / "src" / "mickro_factory" / "starters" / "research" / "factory.py"
@@ -158,6 +158,14 @@ def test_a_run_explores_challenges_stops_when_enough_and_reports(repo, tmp_path,
         "CHALLENGE.md",
     }
     assert "[1]" in (work / "REPORT.md").read_text()
+
+
+def test_the_harness_can_be_another_one(monkeypatch):
+    monkeypatch.setenv("MF_HARNESS", "codex")
+    recipe = SimpleNamespace(**runpy.run_path(str(RECIPE)))
+    harnesses = [unit.harness for unit in recipe.factory.walk() if getattr(unit, "harness", None)]
+    assert harnesses and all(isinstance(harness, Codex) for harness in harnesses)
+    assert recipe.HARNESS == "codex"
 
 
 def test_new_copies_the_research_starter_that_checks(tmp_path, monkeypatch, capsys):

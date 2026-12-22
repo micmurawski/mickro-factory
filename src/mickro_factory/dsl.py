@@ -525,9 +525,7 @@ class Flow(Unit):
         return [
             unit.name
             for unit in self.walk()
-            if hasattr(getattr(unit, "harness", None), "price")
-            and unit.harness.price is None
-            and not getattr(unit.harness, "reports_dollars", False)
+            if hasattr(getattr(unit, "harness", None), "price") and unit.harness.price is None
         ]
 
     def validate(self, inputs: Mapping[str, Any] | tuple[str, ...] = ()) -> dict[str, Any]:

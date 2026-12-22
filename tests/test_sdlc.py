@@ -20,7 +20,9 @@ def test_recipe_is_wired_correctly():
 
 def test_every_prompt_file_is_used_once():
     used = [step.prompt for step in sdlc.factory.walk() if isinstance(step, Step)]
-    assert sorted(used) == sorted(sdlc.prompts[name] for name in sdlc.prompts)
+    for name in sdlc.prompts:
+        found = [prompt for prompt in used if sdlc.prompts[name] in prompt]
+        assert len(found) == 1, name
     assert all(prompt.strip() == prompt and prompt for prompt in used)
 
 
@@ -54,6 +56,21 @@ def test_agents_load_the_plugin_and_may_invoke_skills(tmp_path):
         )
         assert len(step.harness.skills) <= 1, f"{step.name} has more than one skill"
         assert ("Skill" in allowed) == bool(step.harness.skills), step.name
+
+
+def test_every_prompt_names_a_skill_its_agent_has():
+    """A prompt that names a skill the agent does not have sends it after a tool it lacks."""
+    installed = {path.parent.name for path in sdlc.PLUGIN.glob("skills/*/SKILL.md")}
+    for step in agents():
+        named = {name for name in installed if re.search(rf"\b{re.escape(name)}\b skill", step.prompt)}
+        skills = {skill.split(":")[1] for skill in step.harness.skills}
+        assert named <= skills, f"{step.name} names {named - skills}"
+
+
+def test_the_agents_that_run_checks_are_told_which():
+    for step in agents():
+        if "the checks are" in step.prompt:
+            assert sdlc.TESTS in step.prompt and sdlc.LINT in step.prompt, step.name
 
 
 def test_plugin_has_no_links_or_files_outside_it():

@@ -15,7 +15,7 @@ project's root. It calls the agents many times, so keep a budget.
 | spec | written, then read by a fresh reviewer | approve | `SPEC.md` |
 | plan | split into tasks, checked by an analyst | approve | `tasks/` (`tasks.md`, `task-*.md`) |
 | tasks | each task coded test first, checked, reviewed and merged, in its own worktree | help if one fails | code |
-| harden | the whole change: checks, a verification and a review | | |
+| harden | the whole change: checks and a review that verifies them | | |
 | pull request | description and changelog | approve | `PR.md`, `CHANGELOG.md` |
 | release | a release plan | fill in the TODOs | `RELEASE.md` |
 | deploy, monitor | placeholders for your environment | | |
@@ -44,12 +44,13 @@ At the top of `factory.py`:
 
 ## Skills
 
-Each agent gets one skill, the one its job needs. An agent that is told about four skills uses none
-of them well.
+Each agent gets one skill, the one its job needs, and may not use the others: an agent told about
+four skills uses none of them well.
 
 Claude Code loads the skills in `plugin/` with `--plugin-dir`, so nothing is installed on your
-machine. With Docker, mount the plugin too: `Docker(..., read_only=[PLUGIN])`. The other harnesses
-have no plugin: they get the skill's text in the agent's prompt instead.
+machine. With Docker, mount the plugin too: `Docker(..., read_only=[PLUGIN])`: OpenCode reads the
+skills from the same directory, so it needs the plugin there as well. The other harnesses have no
+plugin: they get the skill's text in the agent's prompt instead.
 
 | Skill | Used by | Author |
 | --- | --- | --- |
@@ -57,8 +58,8 @@ have no plugin: they get the skill's text in the agent's prompt instead.
 | `codebase-design` | plan | Matt Pocock |
 | `tdd` | code | Matt Pocock |
 | `diagnosing-bugs` | harden | Matt Pocock |
-| `verification-before-completion` | verify | Jesse Vincent (superpowers) |
-| `code-review` | branch review | Matt Pocock |
+| `code-review` | task review | Matt Pocock |
+| `verification-before-completion` | branch review | Jesse Vincent (superpowers) |
 | `pr` | pull request | Matt Pocock |
 | `shipping-and-launch` | release plan | Addy Osmani |
 

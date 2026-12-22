@@ -8,7 +8,7 @@ import shlex
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 from .harness import (
     _KILLED,
@@ -19,7 +19,6 @@ from .harness import (
     _brief,
     answer_schema,
     parse_answer,
-    priced,
 )
 from .models import FAILED, TransientError, UsageLimitReached
 
@@ -44,17 +43,19 @@ class OpenCode:
     extra_args    added to every command
     standalone    run a private server, so this agent's configuration is the only one in play
     executable    the program to run
-    price         (input, output) in USD per million tokens, to count turns in dollars your own way
 
     The factory's session ids are OpenCode's session ids, with the "ses" it insists on, so later
     rounds, resumed runs and chats continue the same conversation.
 
-    OpenCode reports what a turn cost, so a dollar budget counts it. With `price`, its own number
-    is not used. Tokens always count towards a token budget.
+    OpenCode has no flag for the final answer, so the harness asks for one JSON object in the prompt
+    and reads it out of the agent's last message.
 
-    A private server is started for every turn, which is what makes this agent's configuration,
-    its permissions and its skills its own. Turn `standalone` off to share OpenCode's background
-    service instead: then the configuration below is ignored, and the tool's own settings are used.
+    OpenCode reports what a turn cost, so a dollar budget counts it. A turn it cannot price is
+    marked as such, like a turn of a harness without a price.
+
+    A private server is started for every turn, which is what keeps this agent's conversations its
+    own. Turn `standalone` off to share OpenCode's background service instead: then its own settings
+    are used too, and the configuration below is only part of the picture.
 
     Files outside the workspace are readable in every mode, so `turn.readable` needs no permission.
     """
@@ -68,27 +69,39 @@ class OpenCode:
     extra_args: Sequence[str] = ()
     standalone: bool = True
     executable: str = "opencode"
-    price: tuple[float, float] | None = None
-
-    reports_dollars: ClassVar[bool] = True  # OpenCode says what a turn cost
 
     def _session(self, turn: Turn) -> str:
         return f"ses_{turn.session_id}"
 
-    def _permissions(self, turn: Turn) -> list[dict]:
+    def _rules(self, turn: Turn) -> list[dict]:
+        """The permission rules of this turn: what the recipe allows, and what it does not."""
         rules = [dict(rule) for rule in self.permissions]
         if turn.permissions == "safe":
-            # A command the recipe does not allow is refused, as it is for the other harnesses.
-            rules = [{"action": "shell", "resource": "*", "effect": "ask"}, *rules]
+            # What the recipe does not allow is refused, as it is for the other harnesses.
+            rules = [{"action": "*", "resource": "*", "effect": "ask"}, *rules]
+        rules.append({"action": "edit", "resource": "*", "effect": "allow"})  # as acceptEdits does
+        rules.append({"action": "read", "resource": "*.env", "effect": "ask"})  # OpenCode's own guard
         return rules
 
     def _config(self, turn: Turn) -> dict:
+        """The configuration of this turn: the recipe's, on top of OpenCode's own."""
         config = dict(self.config)
         if self.skills:
-            config["skills"] = [*config.get("skills", []), *(str(Path(skill).resolve()) for skill in self.skills)]
-        if rules := self._permissions(turn):
+            config["skills"] = [*config.get("skills", []), *(str(Path(skill).absolute()) for skill in self.skills)]
+        if rules := self._rules(turn):
             config["permissions"] = [*config.get("permissions", []), *rules]
         return config
+
+    def _config_file(self, turn: Turn) -> Path:
+        """The configuration, written where the agent can read it. Returns its path."""
+        path = turn.launcher.room.home / ".mickro-factory" / f"opencode-{turn.session_id}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(self._config(turn)), encoding="utf-8")
+        return turn.launcher.home() / path.relative_to(turn.launcher.room.home)
+
+    def _environment(self, turn: Turn) -> dict[str, str]:
+        """OpenCode reads its configuration from a file, so the turn's own is pointed at."""
+        return {"OPENCODE_CONFIG": str(self._config_file(turn))}
 
     def _prompt(self, turn: Turn) -> str:
         schema = answer_schema(turn)
@@ -96,42 +109,34 @@ class OpenCode:
         parts = [self.instructions, turn.prompt, answer] if self.instructions else [turn.prompt, answer]
         return "\n\n".join(parts)
 
-    def _common(self, turn: Turn) -> list[str]:
-        common = ["--standalone"] if self.standalone else []
-        common += ["--session", self._session(turn)]
+    def _options(self, turn: Turn) -> list[str]:
+        options = ["--standalone"] if self.standalone else []
+        options += ["--session", self._session(turn)]
         if self.model:
-            common += ["--model", self.model]
+            options += ["--model", self.model]
         if self.agent:
-            common += ["--agent", self.agent]
+            options += ["--agent", self.agent]
         if turn.permissions in ("auto", "unsafe"):
-            common.append("--auto")  # everything that is not denied is approved
-        return [*common, *self.extra_args]
-
-    def _environment(self, turn: Turn) -> dict[str, str]:
-        """OpenCode reads its configuration from the environment, so a turn gets its own."""
-        config = self._config(turn)
-        return {"OPENCODE_CONFIG_CONTENT": json.dumps(config)} if config else {}
+            options.append("--auto")  # everything that is not denied is approved
+        return [*options, *self.extra_args]
 
     def conversation(self, turn: Turn) -> str | None:
         return self._session(turn)
 
     def _shell(self, turn: Turn, command: Sequence[str]) -> list[str]:
         """The command, with the configuration in the environment. A person's terminal runs it."""
-        environment = self._environment(turn)
-        if not environment:
-            return list(command)
-        prefix = " ".join(f"{key}={shlex.quote(value)}" for key, value in environment.items())
+        prefix = " ".join(f"{key}={shlex.quote(value)}" for key, value in self._environment(turn).items())
         return ["/bin/sh", "-c", f"{prefix} exec {shlex.join(command)}"]
 
     def chat_command(self, turn: Turn) -> list[str]:
-        return self._shell(turn, [self.executable, *self._common(turn)])
+        return self._shell(turn, [self.executable, *self._options(turn)])
 
     def start_command(self, turn: Turn) -> list[str]:
         prompt = self._prompt(turn)
-        return self._shell(turn, [self.executable, *self._common(turn), "--prompt", prompt])
+        return self._shell(turn, [self.executable, *self._options(turn), "--prompt", prompt])
 
     async def run(self, turn: Turn) -> Reply:
-        command = [self.executable, "run", "--format", "json", *self._common(turn), "--", self._prompt(turn)]
+        command = [self.executable, "run", "--format", "json", *self._options(turn), "--", self._prompt(turn)]
         texts: list[str] = []
         errors: list[str] = []
         spent = {"input": 0, "output": 0, "reasoning": 0, "read": 0, "write": 0, "cost": 0.0}
@@ -149,7 +154,7 @@ class OpenCode:
                 text = str(part.get("text") or "").strip()
                 if text:
                     texts.append(text)
-                    if parse_answer(text) is None:
+                    if parse_answer(text, turn.outcomes) is None:
                         report("text", text)
             elif kind == "tool_use":
                 state = part.get("state") or {}
@@ -169,15 +174,18 @@ class OpenCode:
                 spent["write"] += int(cache.get("write") or 0)
                 spent["cost"] += float(part.get("cost") or 0.0)
             elif kind == "error":
-                errors.append(str((event.get("error") or {}).get("message") or "the turn failed"))
+                failure = event.get("error")
+                errors.append(
+                    str(failure.get("message") if isinstance(failure, dict) else failure or "the turn failed")
+                )
 
         result = await turn.launcher.run(command, timeout=turn.timeout, on_line=on_line, env=self._environment(turn))
         detail = "\n".join(errors) or (result.stderr or "").strip()[-2000:] or (texts[-1][:2000] if texts else "")
-        answer = next((parsed for text in reversed(texts) if (parsed := parse_answer(text))), None)
+        answer = next((parsed for text in reversed(texts) if (parsed := parse_answer(text, turn.outcomes))), None)
         if answer is None:
             if _LIMIT_TEXT.search(detail):
                 raise UsageLimitReached(f"OpenCode: {detail}")
-            if result.code in _KILLED and not texts:
+            if result.code in _KILLED:
                 raise TransientError(f"opencode: {detail or f'exit code {result.code}'}")
             if _TRANSIENT_TEXT.search(detail) or _OPENCODE_TRANSIENT.search(detail):
                 raise TransientError(f"opencode: {detail or f'exit code {result.code}'}")
@@ -186,10 +194,9 @@ class OpenCode:
             return Reply(FAILED, feedback=f"opencode: {detail or 'no structured result'}")
         read = spent["input"] + spent["read"] + spent["write"]
         written = spent["output"] + spent["reasoning"]
-        cost = spent["cost"]
         money = {
             "tokens_in": read,
             "tokens_out": written,
-            "cost_usd": priced(self.price, read, written) if self.price else (cost or priced(None, read, written)),
+            "cost_usd": spent["cost"] or None,  # None: the price of this turn is unknown
         }
         return Reply(**answer, **money)

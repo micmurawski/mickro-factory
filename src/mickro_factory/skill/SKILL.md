@@ -70,7 +70,7 @@ Planned = (Plan * PlanReview).limit(3) * Human("approve-plan", ...)
 Built = each(
     (Code * Tests * Lint * TaskReview).limit(5) * Merge(verify=...), over="tasks", concurrency=3, model=SliceTask
 )
-Hardened = (Harden * Verify * Tests * Lint * BranchReview).limit(3)
+Hardened = (Harden * Tests * Lint * BranchReview).limit(3)
 Proposed = PullRequest * Human("approve-merge", ...)
 Released = ReleasePlan * Human("approve-release", ...)
 
@@ -206,8 +206,9 @@ yourself unless asked: runs call agents and cost money.
   with no `-` route ends the run with that outcome.
 - **Permissions.** `Claude()` may edit files; every command it may run goes in `allowed_tools`, such as
   `["Bash(pytest *)"]`. Skills: `Claude(plugins=["path/to/plugin"], skills=["plugin:skill"],
-  allowed_tools=["Skill"])`. Give each agent one skill, the one its job needs: an agent told about four
-  skills uses none of them well. `fac run --permissions auto` lets the agent's automatic review decide about
+  allowed_tools=["Skill"])`. Give each agent one skill, the one its job needs, and keep the others
+  away with `disallowed_tools=["Skill(other)"]`: an agent told about four skills uses none of them
+  well. `fac run --permissions auto` lets the agent's automatic review decide about
   the rest; suggest `--permissions unsafe` only with a sandbox.
 - **Harnesses.** `Claude`, `Codex`, `Antigravity` and `OpenCode` are built in. `agent("tdd", plugin=..., allowed=[...])`
   builds the same agent for whichever harness the recipe names, so the recipe can be run by another tool

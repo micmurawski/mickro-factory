@@ -18,6 +18,14 @@ def test_claude_code_gets_the_plugin_and_the_skill():
     assert harness.allowed_tools == ["Read", "Bash(pytest *)", "Skill"]
 
 
+def test_an_agent_may_not_use_the_other_skills():
+    """The plugin holds them all; the agent has one of them."""
+    claude = agent("tdd", harness="claude", plugin=PLUGIN)
+    installed = {path.parent.name for path in Path(PLUGIN).glob("skills/*/SKILL.md")}
+    assert set(claude.disallowed_tools) == {f"Skill({name})" for name in installed - {"tdd"}}
+    assert agent(harness="claude", plugin=PLUGIN).disallowed_tools == []  # no skill, nothing to deny
+
+
 def test_the_other_harnesses_get_the_skill_in_their_prompt():
     codex = agent("tdd", harness="codex", plugin=PLUGIN, allowed=["Bash(pytest *)"])
     assert isinstance(codex, Codex)

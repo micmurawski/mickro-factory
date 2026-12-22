@@ -1,9 +1,9 @@
 """The same agent, whichever harness runs it.
 
 A recipe says which harness it wants, which skill its agent should use and which tools it may
-use; this builds the agent for it. Claude Code loads skills from a plugin, so it gets the plugin
-and the skill's name. The other harnesses have no plugin: they get the skill's text in their
-prompt, and the tools as the permissions their tool understands.
+use; this builds the agent for it. Claude Code and OpenCode load skills from a directory, so they
+get the plugin's; the other harnesses have no plugin, so they get the skill's text in their prompt,
+and the tools as the permissions their tool understands.
 """
 
 from __future__ import annotations
@@ -24,6 +24,24 @@ HARNESSES = ("claude", "codex", "antigravity", "opencode")
 ENVIRONMENT = "MF_HARNESS"
 
 _FRONT = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
+
+# Claude Code's tool names, and what each harness calls them.
+ANTIGRAVITY = {
+    "Read": "read_file",
+    "Write": "write_file",
+    "Edit": "write_file",
+    "WebFetch": "read_url",
+    "WebSearch": "read_url",
+}
+OPENCODE = {
+    "Read": "read",
+    "Grep": "grep",
+    "Glob": "glob",
+    "WebSearch": "websearch",
+    "WebFetch": "webfetch",
+    "Write": "edit",
+    "Edit": "edit",
+}
 
 
 def chosen() -> str:
@@ -47,21 +65,27 @@ def agent(
     allowed   the tools the agent may use, as Claude Code names them: "Read", "Bash(pytest *)"
     model     the model to run, as each tool names it
 
-    Claude Code reads the skill from the plugin; the other harnesses get its text in the prompt.
-    Tools the harness has no permission for are left out: Codex cannot restrict commands, so its
-    sandbox is what bounds it.
+    Codex cannot restrict the commands it runs, so its sandbox is what bounds it.
     """
     name = (harness or chosen()).strip().lower()
     tools = list(dict.fromkeys(allowed))
     if skill and "Skill" not in tools:
         tools.append("Skill")
     if name == "claude":
-        names = [f"{_plugin_name(plugin)}:{skill}"] if skill and plugin else ([skill] if skill else [])
-        return Claude(model=model, plugins=[plugin] if plugin else [], skills=names, allowed_tools=tools)
+        names = [f"{_namespace(plugin)}:{skill}"] if skill and plugin else ([skill] if skill else [])
+        return Claude(
+            model=model,
+            plugins=[plugin] if plugin else [],
+            skills=names,
+            allowed_tools=tools,
+            disallowed_tools=_disallowed(plugin, skill),
+        )
     if name == "codex":
         return Codex(model=model, instructions=_skill_text(plugin, skill) if skill else None)
     if name == "antigravity":
-        return Antigravity(model=model, instructions=_skill_text(plugin, skill) if skill else None, allow=_agy(tools))
+        return Antigravity(
+            model=model, instructions=_skill_text(plugin, skill) if skill else None, allow=_antigravity(tools)
+        )
     if name == "opencode":
         return OpenCode(
             model=model,
@@ -72,66 +96,69 @@ def agent(
     raise ValueError(f"Unknown harness {name!r}. Use one of: {', '.join(HARNESSES)}")
 
 
-def _plugin_name(plugin: str | Path | None) -> str:
+def _namespace(plugin: str | Path | None) -> str:
     """The name of a Claude Code plugin, which namespaces its skills."""
     if not plugin:
         return ""
-    manifest = Path(plugin) / ".claude-plugin" / "plugin.json"
     try:
-        return str(json.loads(manifest.read_text(encoding="utf-8"))["name"])
+        return str(json.loads((Path(plugin) / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["name"])
     except (OSError, KeyError, ValueError):
-        return Path(plugin).name
+        return ""  # no plugin: Claude finds the skill by its own name
 
 
 def _skill_text(plugin: str | Path | None, skill: str | None) -> str:
     """The skill's text, without its front matter, for harnesses that have no skills of their own."""
     if not plugin or not skill:
         return ""
-    path = Path(plugin) / "skills" / skill / "SKILL.md"
     try:
-        text = path.read_text(encoding="utf-8")
+        text = (Path(plugin) / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
     except OSError:
         return ""
     return _FRONT.sub("", text).strip()
 
 
+def _disallowed(plugin: str | Path | None, skill: str | None) -> list[str]:
+    """The plugin's other skills, which this agent may not use: it has one skill of its own."""
+    if not plugin or not skill:
+        return []
+    return [f"Skill({name})" for name in _skills(plugin) if name != skill]
+
+
+def _skills(plugin: str | Path) -> list[str]:
+    """The skills a plugin holds."""
+    return sorted(path.parent.name for path in Path(plugin).glob("skills/*/SKILL.md"))
+
+
 def _command(tool: str) -> str | None:
     """The command a tool may run, as "Bash(pytest *)" gives "pytest *"."""
     name, _, rest = tool.partition("(")
-    if name != "Bash" or not rest:
+    if name != "Bash":
         return None
-    return rest.rstrip(")").strip()
+    if not rest:
+        return "*"  # a bare "Bash" is every command
+    return rest.removesuffix(")").strip()
 
 
-def _agy(tools: Sequence[str]) -> list[str]:
+def _antigravity(tools: Sequence[str]) -> list[str]:
     """The tools as Antigravity's permission rules."""
     rules = []
     for tool in tools:
         if (command := _command(tool)) is not None:
             rules.append(f"command({command})")
-        elif tool == "Read":
-            rules.append("read_file(*)")
+        elif name := ANTIGRAVITY.get(tool):
+            rules.append(f"{name}(*)")
     return rules
 
 
 def _opencode(tools: Sequence[str], skill: str | None) -> list[dict]:
     """The tools as OpenCode's permission rules."""
-    actions = {
-        "Read": "read",
-        "Grep": "grep",
-        "Glob": "glob",
-        "WebSearch": "websearch",
-        "WebFetch": "webfetch",
-        "Edit": "edit",
-        "Write": "edit",
-    }
     rules: list[dict] = []
     for tool in tools:
         if (command := _command(tool)) is not None:
             rules.append({"action": "shell", "resource": command, "effect": "allow"})
-        elif (action := actions.get(tool)) is not None:
+        elif action := OPENCODE.get(tool):
             rules.append({"action": action, "resource": "*", "effect": "allow"})
-    # Only this agent's skill: the rest are hidden from the model, so it cannot use them by accident.
+    # Only this agent's skill: the rest are hidden from the model, so it cannot use one by accident.
     rules.append({"action": "skill", "resource": "*", "effect": "deny"})
     if skill:
         rules.append({"action": "skill", "resource": skill, "effect": "allow"})

@@ -40,10 +40,7 @@ Planned = land((proposes(sdlc.Plan) * reviews(sdlc.PlanReview)).limit(3), "plan"
 Coded = (proposes(sdlc.Code) * sdlc.Tests * sdlc.Lint * reviews(sdlc.TaskReview, ONLY_THIS)).limit(5)
 Built = each(land(Coded, "task"), over="tasks", concurrency=3, model=sdlc.SliceTask)
 Hardened = land(
-    (
-        proposes(sdlc.Harden, CHANGELOG) * reviews(sdlc.Verify) * sdlc.Tests * sdlc.Lint * reviews(sdlc.BranchReview)
-    ).limit(3),
-    "harden",
+    (proposes(sdlc.Harden, CHANGELOG) * sdlc.Tests * sdlc.Lint * reviews(sdlc.BranchReview)).limit(3), "harden"
 )
 Released = land(proposes(replace(sdlc.ReleasePlan, inputs=["spec"])), "release")
 

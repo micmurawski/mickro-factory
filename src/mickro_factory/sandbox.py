@@ -66,6 +66,8 @@ class Sandbox(Protocol):
 class Host:
     """No isolation."""
 
+    BUILDS_ENV: ClassVar[bool] = False  # the command keeps the environment of this process
+
     async def check(self) -> None:
         pass
 
@@ -116,6 +118,7 @@ class Isolated:
     """
 
     HOME: ClassVar[str | None] = None
+    BUILDS_ENV: ClassVar[bool] = True  # the command gets the environment of the sandbox
     env_file: str | Path | None
     env: Mapping[str, str]
     home: str | Path | None
@@ -634,5 +637,5 @@ class Launcher:
             on_line=on_line,
             leash=self.leash,
             stop=self.sandbox.stop(name),
-            env=env,
+            env=None if self.sandbox.BUILDS_ENV else env,  # the sandbox gives the command its own
         )

@@ -44,18 +44,21 @@ At the top of `factory.py`:
 - `HARNESS` is the tool that runs the agents: `claude`, `codex`, `antigravity` or `opencode`. The
   `MF_HARNESS` environment variable says it too.
 - `critic` is the agent of the challenge and audit. One from another model family shares fewer
-  blind spots with the explorers; any harness that can search the web works.
+  blind spots with the explorers; any harness that can search the web works. To give it another
+  harness, write it out: `critic = agent("challenging", harness="codex", plugin=PLUGIN,
+  allowed=READS + WEB)`.
 
 Change what an agent is told by editing its file in `prompts/`. To research a local corpus instead of
 the web, put the documents in the repository and tell the explorers in `prompts/explore.md`.
 
 ## Skills
 
-Each agent gets one skill, the one its job needs. An agent that is told about four skills uses none of
-them well.
+Each agent gets one skill, the one its job needs, and may not use the others. An agent told about four
+skills uses none of them well.
 
 Claude Code loads the skills in `plugin/` with `--plugin-dir`, so nothing is installed on your
-machine. The other harnesses have no plugin: they get the skill's text in the agent's prompt instead.
+machine. OpenCode reads them from the same directory, so it needs the plugin there too. The other
+harnesses have no plugin: they get the skill's text in the agent's prompt instead.
 
 | Skill | Used by |
 | --- | --- |

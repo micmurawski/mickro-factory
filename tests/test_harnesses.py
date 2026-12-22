@@ -40,7 +40,7 @@ def fake(path, output, code=0, error=False):
     """An executable that records its arguments, its environment and stdin, then prints `output`."""
     stream = ">&2" if error else ""
     path.write_text(
-        f"#!/bin/sh\nprintf '%s\\n' \"$@\" > args\nprintf '%s' \"$OPENCODE_CONFIG_CONTENT\" > config\ncat > stdin\n"
+        f"#!/bin/sh\nprintf '%s\\n' \"$@\" > args\nprintf '%s' \"$OPENCODE_CONFIG\" > config\ncat > stdin\n"
         f"cat <<'EOF'{stream}\n{output}\nEOF\nexit {code}\n"
     )
     os.chmod(path, 0o755)
@@ -223,10 +223,10 @@ def test_permissions_of_a_run_reach_every_harness(tmp_path):
         assert skip not in command
 
     opencode = fake(tmp_path / "opencode", OPENCODE_OK)
-    for command in commands(OpenCode(executable=opencode), "auto"):
-        assert "--auto" in command
-    for command in commands(OpenCode(executable=opencode), "safe"):
-        assert "--auto" not in command
+    for lines, start, chat in [commands(OpenCode(executable=opencode), "auto")]:
+        assert "--auto" in "\n".join(lines) and "--auto" in start[2]
+    for lines, start, chat in [commands(OpenCode(executable=opencode), "safe")]:
+        assert "--auto" not in "\n".join(lines) and "--auto" not in start[2]
 
 
 def test_opencode_answers_and_counts_what_it_spent(tmp_path):
@@ -249,10 +249,22 @@ def test_opencode_answers_and_counts_what_it_spent(tmp_path):
     assert "Be brief." in "\n".join(first) and "Answer with one JSON object" in "\n".join(first)
     assert ("tool", "write  a.py") in events and ("result", "Created file successfully: a.py") in events
     assert not any(kind == "text" for kind, _ in events), "the final answer is not shown as text"
-    config = json.loads((tmp_path / "config").read_text())
+
+
+def test_opencode_gets_its_own_configuration(tmp_path):
+    opencode = OpenCode(
+        skills=[tmp_path / "skills"],
+        permissions=[{"action": "shell", "resource": "pytest *", "effect": "allow"}],
+        executable=fake(tmp_path / "opencode", OPENCODE_OK),
+    )
+    asyncio.run(opencode.run(make_turn(tmp_path)))
+    path = Path((tmp_path / "config").read_text().strip())
+    assert path.is_file(), "the configuration is written where the agent can read it"
+    config = json.loads(path.read_text())
     assert config["skills"] == [str(tmp_path / "skills")]
     assert {"action": "shell", "resource": "pytest *", "effect": "allow"} in config["permissions"]
-    assert {"action": "shell", "resource": "*", "effect": "ask"} in config["permissions"]  # safe asks first
+    assert {"action": "*", "resource": "*", "effect": "ask"} in config["permissions"]  # safe asks first
+    assert {"action": "read", "resource": "*.env", "effect": "ask"} in config["permissions"]
 
 
 def test_opencode_failures(tmp_path):
@@ -280,12 +292,24 @@ def test_opencode_continues_its_conversation_and_keeps_its_configuration(tmp_pat
     assert opencode.conversation(turn) == "ses_id-1"
     command = opencode.chat_command(turn)
     assert command[0] == "/bin/sh" and "--session" in command[2] and "ses_id-1" in command[2]
-    assert "OPENCODE_CONFIG_CONTENT=" in command[2] and "skills" in command[2]  # the chat has them too
+    assert "OPENCODE_CONFIG=" in command[2]  # the chat has the configuration too
     started = opencode.start_command(turn)
     assert "--prompt" in started[2] and "Answer with one JSON object" in started[2]
 
 
-def test_opencode_counts_tokens_when_the_price_is_known(tmp_path):
-    opencode = OpenCode(price=(1.25, 10), executable=fake(tmp_path / "opencode", OPENCODE_OK))
-    reply = asyncio.run(opencode.run(make_turn(tmp_path)))
-    assert reply.cost_usd == pytest.approx(((4497 + 4480) * 1.25 + 4 * 10) / 1_000_000)
+def test_opencode_reports_what_it_spent(tmp_path):
+    opencode = OpenCode(executable=fake(tmp_path / "opencode", OPENCODE_OK))
+    assert asyncio.run(opencode.run(make_turn(tmp_path))).cost_usd == pytest.approx(0.42)
+
+
+def test_an_answer_is_the_last_json_object_with_a_status_the_step_allows():
+    """A model that shows the format first, or mentions JSON in passing, still answers."""
+    from mickro_factory.harness import parse_answer
+
+    assert parse_answer('{"status": "done", "feedback": "", "summary": "ok"}')["summary"] == "ok"
+    assert parse_answer('Here:\n```json\n{"status": "done", "summary": "ok"}\n```')["summary"] == "ok"
+    shown = 'The format is {"status": "done"}\nMy answer: {"status": "revise", "summary": "no"}'
+    assert parse_answer(shown, ("done", "revise"))["status"] == "revise"
+    assert parse_answer(shown, ("done",)) is None  # "revise" is not a status this step allows
+    assert parse_answer('It printed {"status": "ok"} in the log', ("done",)) is None
+    assert parse_answer("no json here") is None

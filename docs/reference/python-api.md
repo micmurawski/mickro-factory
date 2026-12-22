@@ -99,10 +99,10 @@ await Flow.run(inputs=None, *, workspace=".", run_id=None, isolate=True, budget_
 
 | Name | Signature |
 | --- | --- |
-| `Claude` | `Claude(model=None, system_prompt=None, skills=(), plugins=(), hooks=None, permission_mode="acceptEdits", allowed_tools=(), extra_args=(), executable="claude")` |
+| `Claude` | `Claude(model=None, system_prompt=None, skills=(), plugins=(), hooks=None, permission_mode="acceptEdits", allowed_tools=(), disallowed_tools=(), extra_args=(), executable="claude")` |
 | `Codex` | `Codex(model=None, instructions=None, sandbox="workspace-write", config={}, extra_args=(), executable="codex", price=None)` |
 | `Antigravity` | `Antigravity(model=None, effort=None, instructions=None, mode="accept-edits", allow=(), settings={}, extra_args=(), executable="agy", price=None)` |
-| `OpenCode` | `OpenCode(model=None, agent=None, instructions=None, skills=(), permissions=(), config={}, extra_args=(), standalone=True, executable="opencode", price=None)` |
+| `OpenCode` | `OpenCode(model=None, agent=None, instructions=None, skills=(), permissions=(), config={}, extra_args=(), standalone=True, executable="opencode")` |
 | `Scripted` | `Scripted(function, chat=None)` |
 | `agent` | `agent(skill=None, *, harness=None, plugin=None, allowed=(), model=None)`: the same agent for whichever harness; `MF_HARNESS` names it |
 | `Harness` | The protocol: `run`, `chat_command`, `start_command` |

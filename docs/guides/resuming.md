@@ -91,6 +91,9 @@ started with a different flow" (or inputs, or workspace). You may change:
 - loop limits, `.limit(n)`: a loop that ended `exhausted` continues with more rounds;
 - the budgets.
 
+The harness is part of the recipe, so a run resumed with another harness starts its agents' old
+conversations over: the work is picked up from the files, not from the conversation.
+
 To start over with a changed flow, use a new `--id`.
 
 ## Runs started from Python

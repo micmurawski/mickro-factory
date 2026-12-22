@@ -92,21 +92,22 @@ OpenCode(
     permissions=(),                # rules such as {"action": "shell", "resource": "pytest *", ...}
     config={},                     # more of OpenCode's own configuration
     extra_args=(),
-    standalone=True,               # a private server, so this agent's configuration is its own
+    standalone=True,               # a private server, so this agent's conversations are its own
     executable="opencode",
-    price=None,                    # (input, output) in USD per million tokens
 )
 ```
 
 - A turn runs `opencode run --format json`, and reads the answer out of the agent's last message.
-- The agent's skills, permissions and configuration travel with it, in `OPENCODE_CONFIG_CONTENT`. A
-  private server is started for the turn, so nothing of it leaks into OpenCode's own settings, and
-  nothing of OpenCode's leaks into it. With `standalone=False` the background service is used instead,
-  and that configuration is ignored.
-- In `safe` mode a command the recipe does not allow is refused; in `auto` and `unsafe` mode
-  everything that is not denied is approved.
-- OpenCode reports what a turn cost, so a dollar budget counts it. With `price`, its own number is not
-  used.
+- The configuration of the turn is written to a file in the conversation's home, and OpenCode is
+  pointed at it with `OPENCODE_CONFIG`. It is merged with OpenCode's own settings, so the model and
+  the providers are yours; the rules of the recipe come last, and the last rule that matches wins.
+- A private server is started for the turn, so the agent's conversations are its own. With
+  `standalone=False` the background service is used instead.
+- In `safe` mode what the recipe does not allow is refused; in `auto` and `unsafe` mode everything
+  that is not denied is approved.
+- OpenCode reports what a turn cost, so a dollar budget counts it.
+- The skills are a directory on disk: it must be readable where the agent runs, so mount the plugin
+  in a container.
 
 ## One agent, whichever harness
 
@@ -124,10 +125,12 @@ HARNESS = os.environ.get("MF_HARNESS", "claude")  # claude, codex, antigravity o
 builder = agent("tdd", harness=HARNESS, plugin="path/to/plugin", allowed=["Read", "Bash(pytest *)"])
 ```
 
-Claude Code reads the skill from the plugin. The other harnesses have no plugin, so they get the
-skill's text in their prompt, and the tools as the permissions their tool understands. Codex cannot
-restrict commands, so its sandbox is what bounds it. Each agent gets one skill: OpenCode hides the
-others from the model, so it cannot reach for one by accident.
+The agent gets one skill, and only that one: Claude Code may not use the plugin's other skills, and
+OpenCode hides them from the model. Codex and Antigravity have no skills of their own, so they get
+the skill's text in their prompt.
+
+The commands it may run become the permissions their tool understands. Codex cannot restrict
+commands, so its sandbox is what bounds it.
 
 The [starters](../guides/sdlc.md) do this: one line at the top of `factory.py` says which harness runs
 the agents.

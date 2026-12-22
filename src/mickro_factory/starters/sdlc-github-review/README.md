@@ -15,7 +15,7 @@ many times, so keep a budget.
 | spec | an agent interviews you, writes the spec, and a fresh agent reviews it | `REQUIREMENTS.md`, `SPEC.md` |
 | plan | the spec is split into tasks, checked by an analyst | `tasks/` |
 | tasks | each task is coded test first, checked and reviewed by an agent | one pull request per task |
-| harden | the whole change is checked, verified and reviewed | fixes, `CHANGELOG.md`, `README.md` |
+| harden | the whole change is checked and reviewed | fixes, `CHANGELOG.md`, `README.md` |
 | release | a release plan | `RELEASE.md` |
 | deploy, monitor | placeholders for your environment | |
 

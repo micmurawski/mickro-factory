@@ -25,8 +25,8 @@ factory = Flow(Code)
 - `hooks` takes Claude Code hook settings for this agent only, passed with `--settings`.
 
 Give one agent one skill. An agent that is told about four skills uses none of them well; the
-[starters](../guides/sdlc.md) give each of their agents the one skill its job needs, and a step that
-needs two has two steps.
+[starters](../guides/sdlc.md) give each of their agents the one skill its job needs, and may not use
+the others.
 
 OpenCode has skills of its own: it reads `.opencode/skills`, and `.claude/skills` and `.agents/skills`
 too. Point it at a directory of skills with `OpenCode(skills=["path/to/skills"])`, and the agent loads

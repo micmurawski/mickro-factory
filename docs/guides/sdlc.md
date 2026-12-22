@@ -90,15 +90,16 @@ Its agents use skills by Matt Pocock (`grilling`, `tdd`, `codebase-design`, `dia
 [`plugin/`](../../src/mickro_factory/starters/sdlc/plugin), which each agent loads, so you install nothing.
 [`SOURCES.md`](../../src/mickro_factory/starters/sdlc/plugin/SOURCES.md) lists their exact sources and licences.
 
-Each agent gets one skill, the one its job needs: the planner designs, the builder writes tests
-first, the verifier checks the evidence, the reviewer reviews. An agent that is told about four skills
-uses none of them well.
+Each agent gets one skill, the one its job needs, and may not use the others: the planner designs,
+the builder writes tests first, the hardener debugs, the reviewers review. An agent told about four
+skills uses none of them well.
 
-With Docker, also mount the plugin: `Docker(..., read_only=[PLUGIN])`.
+With Docker, also mount the plugin: `Docker(..., read_only=[PLUGIN])`. OpenCode reads the skills from
+the same directory, so it needs the plugin there as well.
 
 ## Another harness
 
 The starter does not insist on Claude Code. `HARNESS` at the top of `factory.py` says which tool runs
-the agents: `claude`, `codex`, `antigravity` or `opencode`. Claude Code reads the skills from the
-plugin; the other harnesses get the skill's text in the agent's prompt, and the commands it may run as
-the permissions their tool understands. See [other agents](other-agents.md#one-agent-whichever-harness).
+the agents: `claude`, `codex`, `antigravity` or `opencode`. Claude Code and OpenCode read the skill
+from the plugin; the other harnesses get the skill's text in the agent's prompt, and the commands it
+may run as the permissions their tool understands. See [other agents](other-agents.md#one-agent-whichever-harness).

@@ -24,7 +24,7 @@ Every harness:
 
 ```python
 Claude(model=None, system_prompt=None, skills=(), plugins=(), hooks=None,
-       permission_mode="acceptEdits", allowed_tools=(), extra_args=(), executable="claude")
+       permission_mode="acceptEdits", allowed_tools=(), disallowed_tools=(), extra_args=(), executable="claude")
 ```
 
 | Option | Becomes |
@@ -36,6 +36,7 @@ Claude(model=None, system_prompt=None, skills=(), plugins=(), hooks=None,
 | `hooks` | `--settings '{"hooks": ...}'` |
 | `permission_mode` | `--permission-mode` (`acceptEdits` lets it edit files without asking) |
 | `allowed_tools` | `--allowedTools`, such as `["Bash(pytest *)", "Skill"]`; read access to the step's inputs is added |
+| `disallowed_tools` | `--disallowedTools`, such as `["Skill(grilling)"]`: tools the agent may not use at all |
 | `extra_args` | added to every command, interactive ones included |
 | `executable` | the program to run |
 
@@ -84,7 +85,7 @@ Interactive steps start `agy --prompt-interactive`.
 
 ```python
 OpenCode(model=None, agent=None, instructions=None, skills=(), permissions=(), config={},
-         extra_args=(), standalone=True, executable="opencode", price=None)
+         extra_args=(), standalone=True, executable="opencode")
 ```
 
 | Option | Becomes |
@@ -97,7 +98,6 @@ OpenCode(model=None, agent=None, instructions=None, skills=(), permissions=(), c
 | `config` | more of OpenCode's own configuration, merged with the rest |
 | `extra_args` | added to every command |
 | `standalone` | run a private server, so this agent's configuration is its own |
-| `price` | `(input, output)` in USD per million tokens, to count turns in dollars your own way |
 
 The factory's session ids are OpenCode's session ids, with the `ses` it insists on, so later rounds,
 resumed runs and chats continue the same conversation.
@@ -105,15 +105,23 @@ resumed runs and chats continue the same conversation.
 OpenCode has no flag for the final answer, so the harness asks for one JSON object in the prompt and
 reads it out of the agent's last message.
 
-OpenCode reports what a turn cost, so a dollar budget counts it. With `price`, its own number is not
-used.
+OpenCode reports what a turn cost, so a dollar budget counts it. A turn it cannot price is marked as
+one of an unknown price, like a harness without a price.
 
-A private server is started for every turn, which is what makes this agent's configuration, its
-permissions and its skills its own. Turn `standalone` off to share OpenCode's background service
-instead: then the configuration below is ignored, and the tool's own settings are used.
+The configuration of the turn is written to a file in the conversation's home, and OpenCode is
+pointed at it with `OPENCODE_CONFIG`. It is merged with OpenCode's own settings, so the model and
+the providers are yours; the rules of the recipe come last, and the last rule that matches wins.
 
-In `safe` mode a command the recipe does not allow is refused, as it is for the other harnesses; in
-`auto` and `unsafe` mode `--auto` approves everything that is not denied.
+A private server is started for every turn, which is what keeps this agent's conversations its own.
+Turn `standalone` off to share OpenCode's background service instead: then its own settings are used
+too, and the configuration below is only part of the picture.
+
+In `safe` mode what the recipe does not allow is refused, as it is for the other harnesses; edits
+are free, as `acceptEdits` has them. In `auto` and `unsafe` mode `--auto` approves everything that
+is not denied.
+
+The skills are a directory on disk, so it must be readable where the agent runs: mount the plugin in
+a container, as the [SDLC recipe](../guides/sdlc.md) says.
 
 ## The agent helper
 
@@ -134,12 +142,12 @@ builder = agent("tdd", plugin="path/to/plugin", allowed=["Read", "Bash(pytest *)
 | `allowed` | the tools the agent may use, as Claude Code names them: `Read`, `Bash(pytest *)` |
 | `model` | the model to run, as each tool names it |
 
-Claude Code reads the skill from the plugin. The other harnesses have no plugin, so they get the
-skill's text in their prompt, and the tools as the permissions their tool understands. Codex cannot
-restrict commands, so its sandbox is what bounds it.
+The agent gets one skill, and only that one: Claude Code may not use the plugin's other skills
+(`--disallowedTools`), and OpenCode hides them from the model. Codex and Antigravity have no skills
+of their own, so they get the skill's text in their prompt.
 
-Each agent gets one skill. OpenCode hides the others from the model, so it cannot reach for one by
-accident.
+The tools become the permissions their tool understands. Codex cannot restrict the commands it
+runs, so its sandbox is what bounds it.
 
 ## Scripted
 

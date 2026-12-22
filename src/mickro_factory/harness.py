@@ -98,27 +98,38 @@ def answer_schema(turn: Turn) -> dict:
     }
 
 
-def parse_answer(text: str) -> dict | None:
-    """The final answer, if `text` is one."""
-    for candidate in _answers(text):
+def parse_answer(text: str, outcomes: Sequence[str] = ()) -> dict | None:
+    """The final answer, if `text` is one: the last JSON object in it, with a status it may return.
+
+    With `outcomes`, an answer with another status is not an answer: the agent may only end a turn
+    with one of them.
+    """
+    objects = list(_objects(text))
+    if not objects:
+        return None
+    try:
+        answer = json.loads(objects[-1])
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(answer, dict) or not isinstance(answer.get("status"), str):
+        return None
+    if outcomes and answer["status"] not in outcomes:
+        return None
+    return {key: str(answer.get(key) or "") for key in ("status", "feedback", "summary")}
+
+
+def _objects(text: str) -> Iterator[str]:
+    """Every JSON object in the text, in the order they appear."""
+    decoder = json.JSONDecoder()
+    index = text.find("{")
+    while index >= 0:
         try:
-            answer = json.loads(candidate)
-        except (json.JSONDecodeError, TypeError):
+            _, end = decoder.raw_decode(text, index)
+        except json.JSONDecodeError:
+            index = text.find("{", index + 1)
             continue
-        if isinstance(answer, dict) and isinstance(answer.get("status"), str):
-            return {key: str(answer.get(key) or "") for key in ("status", "feedback", "summary")}
-    return None
-
-
-def _answers(text: str) -> Iterator[str]:
-    """The text itself, the JSON in a code fence, and the JSON object inside the text."""
-    yield text
-    fenced = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
-    if fenced:
-        yield fenced.group(1).strip()
-    start, end = text.find("{"), text.rfind("}")
-    if 0 <= start < end:
-        yield text[start : end + 1]
+        yield text[index:end]
+        index = text.find("{", end)
 
 
 def _conversation_file(turn: Turn, harness: str) -> Path:
@@ -180,6 +191,7 @@ class Claude:
     hooks: dict | None = None
     permission_mode: str = "acceptEdits"
     allowed_tools: Sequence[str] = ()
+    disallowed_tools: Sequence[str] = ()
     extra_args: Sequence[str] = ()
     executable: str = "claude"
 
@@ -203,6 +215,8 @@ class Claude:
         allowed = [*self.allowed_tools, *(f"Read(/{path}/**)" for path in turn.readable)]
         if allowed:
             args.append("--allowedTools=" + ",".join(allowed))
+        if self.disallowed_tools:
+            args.append("--disallowedTools=" + ",".join(self.disallowed_tools))
         return [*args, *self.extra_args]
 
     def _turn_options(self, turn: Turn) -> list[str]:

@@ -326,7 +326,7 @@ The heart of it, slightly shortened:
 Specified = (Spec * SpecReview).limit(3) * Human("approve-spec")
 Planned = (Plan * PlanReview).limit(3) * Human("approve-plan")
 Built = each((Code * Tests * Lint * TaskReview).limit(5) * Merge(), over="tasks", concurrency=3)
-Hardened = (Harden * Verify * Tests * Lint * BranchReview).limit(3)
+Hardened = (Harden * Tests * Lint * BranchReview).limit(3)
 
 factory = Flow(Interview >> Specified >> Planned >> Built >> Hardened >> Proposed >> Released >> Deploy >> Monitor)
 ```
@@ -343,8 +343,8 @@ rest of the factory stays the same.
 
 Its agents use skills by Matt Pocock, Jesse Vincent and Addy Osmani, which come with the starter as
 a plugin in [`plugin/`](src/mickro_factory/starters/sdlc/plugin), so you install nothing. Each agent
-gets one skill, the one its job needs: an agent told about four skills uses none of them well. Pass
-skills to your own agents the same way:
+gets one skill, the one its job needs, and may not use the others: an agent told about four skills
+uses none of them well. Pass skills to your own agents the same way:
 
 ```python
 Claude(plugins=["path/to/plugin"], skills=["sdlc:tdd"], allowed_tools=["Skill"])
@@ -526,8 +526,8 @@ Some things to know:
   `config={"sandbox_workspace_write.network_access": True}` to let commands reach the network.
 - A headless `agy` turn can't ask either: an action that needs approval is refused, and the agent goes
   on. Allow commands with rules like `command(pytest)`.
-- An OpenCode turn runs on a private server, so its skills, its permissions and its configuration are
-  its own.
+- An OpenCode turn runs on a private server, so its conversations are its own. Its configuration is
+  written to a file and merged with your own OpenCode settings; the recipe's rules come last.
 - After an interactive step, reopening the conversation uses `codex resume --last` or
   `agy --continue`, because these tools choose their own conversation ids.
 - In Docker, the image must contain the tool (for Codex, `npm install -g @openai/codex`) and the
@@ -551,9 +551,12 @@ HARNESS = os.environ.get("MF_HARNESS", "claude")  # claude, codex, antigravity o
 builder = agent("tdd", harness=HARNESS, plugin="path/to/plugin", allowed=["Read", "Bash(pytest *)"])
 ```
 
-Claude Code reads the skill from the plugin. The other harnesses have no plugin, so they get the
-skill's text in the agent's prompt, and the commands it may run as the permissions their tool
-understands. The [starters](#11-a-complete-sdlc) do this: one line says which harness runs the agents.
+The agent gets one skill, and only that one: Claude Code may not use the plugin's other skills, and
+OpenCode hides them from the model. Codex and Antigravity have no skills of their own, so they get
+the skill's text in the agent's prompt. The commands it may run become the permissions their tool
+understands; Codex cannot restrict commands, so its sandbox is what bounds it.
+
+The [starters](#11-a-complete-sdlc) do this: one line says which harness runs the agents.
 
 ## When things go wrong
 
