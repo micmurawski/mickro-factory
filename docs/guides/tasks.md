@@ -104,7 +104,8 @@ each(body, *, over, concurrency=1, isolation="worktree", model=Task, name=None)
 - A task starts when every task it depends on is `done`. Up to `concurrency` tasks run at once.
 - A task whose dependency did not end `done` is `blocked` ("waiting for ...") and never starts.
 - `each` ends `done` when every task is done, and `incomplete` otherwise, with one line per task as
-  feedback. Route it: `Tasks - "incomplete" >> Human("help")`.
+  feedback. Route it: `Tasks - "incomplete" >> Human("help")`. To run the unfinished tasks again
+  later, keeping the finished ones, see [run a step again](resuming.md#run-a-step-again).
 - `name` defaults to `over`.
 
 With `isolation="worktree"` every task works in its own worktree under the run directory, on the

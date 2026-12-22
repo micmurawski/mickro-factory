@@ -30,6 +30,26 @@ you give. A run that ended `done` cannot be run again; use another id.
 
 Only one process can run a run at a time: a second one fails with "already active in another process".
 
+## Run a step again
+
+A step that ended without success is tried again on resume only if the run ended there. Once the flow
+went on from it, its outcome is a result: an `each` that ended `incomplete` and was routed to
+`Human("help")` stays incomplete however often you resume, and `help` asks again. To try it again after
+fixing the cause, such as a task blocked on a permission or a missing fact:
+
+```sh
+fac review                    # answer help with b (block): the run stops, and stays resumable
+fac retry --id shop           # list the steps that can run again: tasks
+fac retry --id shop tasks
+fac resume --id shop
+```
+
+`fac retry` forgets how the step ended, so the next resume runs it and everything after it. Within an
+`each`, tasks that finished are replayed, merges included, and only the others run.
+Don't approve `help` to get there: a run that ended `done` cannot be resumed.
+
+The run must not be running. A step that never ended needs no retry: resuming continues it.
+
 ## What may change between attempts
 
 The flow's shape, its inputs and its workspace must stay the same; otherwise resuming fails with "was

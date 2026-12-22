@@ -17,7 +17,7 @@ from uuid import uuid4
 from rich.console import Console
 
 from .dsl import FlowError, check_name
-from .journal import RunActive
+from .journal import Journal, RunActive
 from .models import BLOCKED, DONE, PERMISSIONS, REVISE
 from .recipe import load_flow
 from .review import Ticket, default_home, pending
@@ -181,6 +181,28 @@ def _resume(args: argparse.Namespace) -> int:
     os.chdir(launch["cwd"])  # Recipes may contain relative paths.
     print(f"Continuing {args.id}", file=sys.stderr)
     return _run(args)
+
+
+def _retry(args: argparse.Namespace) -> int:
+    """Forget how steps ended, so that resuming runs them again."""
+    directory = _run_directory(args.home, args.id)
+    if (run := load(directory)) is not None and run.result == DONE:
+        raise FlowError(f"Run {directory.name!r} has already finished. Use another --id to run it again.")
+    journal = Journal(directory)
+    try:
+        if not args.steps:
+            steps = journal.moved_on()
+            print("\n".join(steps) if steps else "No step to retry: fac resume runs failed steps again by itself.")
+            return 0
+        for path in args.steps:
+            journal.retry(path)
+    finally:
+        journal.close()
+    print(
+        f"Run again on resume: {', '.join(args.steps)}. Continue with: fac resume --id {directory.name}",
+        file=sys.stderr,
+    )
+    return 0
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -371,6 +393,10 @@ def _parser() -> argparse.ArgumentParser:
     resume.add_argument("--budget-tokens", type=int, metavar="N", help="new token limit (default: as before)")
     resume.add_argument("--permissions", choices=PERMISSIONS, help="as for fac run (default: as before)")
     resume.add_argument("--quiet", action="store_true", help="hide the progress display")
+
+    retry = add("retry", _retry, "run steps again on resume, such as tasks that did not finish")
+    retry.add_argument("steps", nargs="*", metavar="STEP", help="steps to run again (default: list them)")
+    retry.add_argument("--id", help="run (default: the most recent)")
 
     listing = add("list", _list, "list runs, or the agents of a run")
     listing.add_argument("what", choices=["runs", "agents"])
