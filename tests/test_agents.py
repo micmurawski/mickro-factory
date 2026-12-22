@@ -22,7 +22,7 @@ def test_an_agent_may_not_use_the_other_skills():
     """The plugin holds them all; the agent has one of them."""
     claude = agent("tdd", harness="claude", plugin=PLUGIN)
     installed = {path.parent.name for path in Path(PLUGIN).glob("skills/*/SKILL.md")}
-    assert set(claude.disallowed_tools) == {f"Skill({name})" for name in installed - {"tdd"}}
+    assert set(claude.disallowed_tools) == {f"Skill(sdlc:{name})" for name in installed - {"tdd"}}
     assert agent(harness="claude", plugin=PLUGIN).disallowed_tools == []  # no skill, nothing to deny
 
 

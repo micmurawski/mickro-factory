@@ -121,7 +121,9 @@ def _disallowed(plugin: str | Path | None, skill: str | None) -> list[str]:
     """The plugin's other skills, which this agent may not use: it has one skill of its own."""
     if not plugin or not skill:
         return []
-    return [f"Skill({name})" for name in _skills(plugin) if name != skill]
+    namespace = _namespace(plugin)
+    prefix = f"{namespace}:" if namespace else ""
+    return [f"Skill({prefix}{name})" for name in _skills(plugin) if name != skill]
 
 
 def _skills(plugin: str | Path) -> list[str]:
