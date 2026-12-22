@@ -9,6 +9,8 @@ calls; set a budget.
 | --- | --- | --- |
 | [`sdlc/`](../../src/mickro_factory/starters/sdlc) (`fac new`) | From an interview to reviewed, merged, documented code: interview, spec, plan, tasks, hardening, pull request, release. See [The SDLC recipe](../guides/sdlc.md). | yes |
 | [`research/`](../../src/mickro_factory/starters/research) (`fac new --starter research`) | From a question to a cited report: an interview, layers of parallel explorers each challenged by an adversarial critic, an audited report. See [The research recipe](../guides/research.md). | yes |
+| [`pull-requests/`](../../src/mickro_factory/starters/pull-requests) (`fac new --starter pull-requests`) | One pull request per task: waits for comments, answers them or changes the code, fixes failed checks and conflicts, and merges once approved. See its [README](../../src/mickro_factory/starters/pull-requests/README.md). | yes |
+| [`sdlc-github-review/`](../../src/mickro_factory/starters/sdlc-github-review) (`fac new --starter sdlc-github-review`) | The SDLC recipe with a pull request for every stage, so that a team comments on and approves the spec, the plan and the code. See its [README](../../src/mickro_factory/starters/sdlc-github-review/README.md). | yes |
 | [`software_factory.py`](../../examples/software_factory.py) | A whole factory with scripted agents, real git, checks, approvals and scheduling. | no |
 | [`fitness_coach.py`](../../examples/fitness_coach.py) | An interactive interview in a terminal window, then a plan; with `--env-file`, both agents run in Docker. | yes |
 

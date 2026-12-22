@@ -1,4 +1,6 @@
 import re
+import subprocess
+import sys
 import tomllib
 from glob import glob
 from pathlib import Path
@@ -7,6 +9,7 @@ import pytest
 
 from mickro_factory import skill
 from mickro_factory.cli import main
+from mickro_factory.scaffold import starters
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -93,6 +96,16 @@ def test_new_copies_a_starter_that_checks(tmp_path, monkeypatch, capsys):
 
     assert main(["new"]) == 2  # never over an existing folder
     assert "already exists" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("starter", starters())
+def test_every_starter_works_on_its_own(tmp_path, monkeypatch, starter):
+    monkeypatch.chdir(tmp_path)
+    assert main(["new", "--starter", starter]) == 0
+    assert not [path for path in (tmp_path / "factory").rglob("*") if path.is_symlink()]
+    command = [sys.executable, "-m", "mickro_factory", "check", "factory/factory.py"]  # its imports, not ours
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert done.returncode == 0 and f"{starter}: ok" in done.stderr, done.stderr
 
 
 def test_every_starter_file_is_packaged():

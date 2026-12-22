@@ -1,6 +1,6 @@
 ---
 name: mickro-factory
-description: Install the mickro-factory CLI (`fac`) and author recipes, the Python files that wire AI agents, checks and people into a software factory, starting from the bundled SDLC or deep-research starter. Use when someone wants to install mickro-factory or fac, set up a software factory or agent pipeline for a project, build a deep-research pipeline (fan-out explorers with an adversarial critic), write or change a recipe or factory.py, wire Step, Check, Human, Merge or each into a Flow, or run, resume and watch a factory.
+description: Install the mickro-factory CLI (`fac`) and author recipes, the Python files that wire AI agents, checks and people into a software factory, starting from a bundled starter: SDLC, SDLC with GitHub review in the loop, one pull request per task, or deep research. Use when someone wants to install mickro-factory or fac, set up a software factory or agent pipeline for a project, have a team review and approve agents' work in GitHub pull requests, build a deep-research pipeline (fan-out explorers with an adversarial critic), write or change a recipe or factory.py, wire Step, Check, Human, Merge or each into a Flow, or run, resume and watch a factory.
 metadata:
   version: 0.3.6
 ---
@@ -94,6 +94,27 @@ factory = Flow(
 - Change what an agent is told by editing its file in `prompts/`, not the Python.
 - Add a check by adding a `Check` to the loops where work is judged, and to `Merge(verify=...)`.
 - Rename `name="sdlc"` to what the factory makes.
+
+**A team that reviews on GitHub.** When people other than the one at the terminal should comment on and
+approve the work, start from one of these instead:
+
+```sh
+fac new factory --starter sdlc-github-review   # the SDLC line; spec, plan, each task, hardening and release are PRs
+fac new factory --starter pull-requests        # smaller: a plan, then one PR per task
+```
+
+Both wrap work in `land(work, "stage")` from their `pull_requests.py`: it opens the pull request, waits for
+comments, sends them (and pushed commits, failed checks, conflicts) to the agent that starts `work`, posts its
+answers, and merges once the latest commit is approved. Waiting calls no models.
+
+- Set `BASE`, `MERGE`, `REVIEWERS`, `WAIT` and `TRUSTED` at the top of `pull_requests.py`; set the test
+  commands in `factory.py`, or in `sdlc/factory.py` for `sdlc-github-review`.
+- To put another stage through a pull request, wrap it in `land(...)`. One step in it needs
+  `outputs={"proposal": PROPOSAL}` and `PROPOSE` in its prompt.
+- Tell the person: `gh auth login` and a remote named `origin` are needed; `fac run` must keep running to react
+  to comments; and GitHub does not let them approve pull requests opened by their own account, so they
+  comment `/approve`, or log `gh` in with a separate account.
+- Don't give agents `gh` or `git push`: the recipe pushes, answers and merges.
 
 **Research instead of code.** When the factory should answer a question rather than change code
 (market, literature or technology research, due diligence), start from the research starter:
