@@ -1,15 +1,18 @@
-"""The Claude Code skill that ships with mickro-factory, versioned with it."""
+"""The agent skill that ships with mickro-factory, versioned with it."""
 
 from __future__ import annotations
 
 import re
 import shutil
+from collections.abc import Iterable
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _version
 from pathlib import Path
 
 NAME = "mickro-factory"
 SOURCE = Path(__file__).parent / "skill"
+# Where each tool finds skills, in the home directory and in a project alike.
+FOLDERS = {"claude": ".claude", "codex": ".agents", "antigravity": ".agents"}
 
 
 def library_version() -> str:
@@ -30,10 +33,14 @@ def skill_version(directory: Path) -> str | None:
     return found.group(1) if found else None
 
 
-def target(project: bool) -> Path:
-    """Where Claude Code finds personal skills, or this project's skills."""
-    base = Path.cwd() / ".claude" if project else Path.home() / ".claude"
-    return base / "skills" / NAME
+def targets(project: bool, harnesses: Iterable[str] = FOLDERS) -> dict[Path, list[str]]:
+    """Where these tools find personal skills, or this project's: each folder, with the tools that read it."""
+    base = Path.cwd() if project else Path.home()
+    found: dict[Path, list[str]] = {}
+    for harness, folder in FOLDERS.items():
+        if harness in harnesses:
+            found.setdefault(base / folder / "skills" / NAME, []).append(harness)
+    return found
 
 
 def install(destination: Path) -> tuple[str | None, str | None]:

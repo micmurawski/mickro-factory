@@ -22,16 +22,17 @@ factory = Flow(Plan >> each(Code * Check("tests", "pytest -q") * Merge(), over="
 
 ```sh
 pipx install mickro-factory      # or: pip install mickro-factory
-fac skill install                # optional: teach Claude Code to write recipes
+fac skill install                # optional: teach your coding agent to write recipes
 ```
 
 You need Python 3.11+, git, macOS or Linux, and [Claude Code](https://claude.com/claude-code) for the
 `Claude` agents. This is an early version, so the API may still change.
 
-`fac skill install` copies the `mickro-factory` skill into `~/.claude/skills` (`--project` for this
-project's `.claude/skills`). Then you can ask Claude Code to "write a recipe that..." and it knows the
-building blocks, the usual mistakes, and to check the recipe before running it. The skill is versioned
-with the library: `fac skill` tells you when the installed copy is out of date, and `fac skill install`
+`fac skill install` copies the `mickro-factory` skill into `~/.claude/skills` for Claude Code; add
+`--harness codex` or `--harness antigravity` for those (`~/.agents/skills`), and `--project` for this
+project only. Then you can ask your agent to "write a recipe that..." and it knows the building blocks, the
+usual mistakes, and to check the recipe before running it. The skill is versioned
+with the library: `fac skill` tells you when an installed copy is out of date, and `fac skill install`
 updates it.
 
 ## The building blocks

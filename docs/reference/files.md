@@ -91,4 +91,5 @@ To remove a run: `git worktree remove` each of its worktrees (or delete the run 
 | Path | Written by |
 | --- | --- |
 | `~/.claude/skills/mickro-factory/` | `fac skill install` |
-| `./.claude/skills/mickro-factory/` | `fac skill install --project` |
+| `~/.agents/skills/mickro-factory/` | `fac skill install --harness codex` or `antigravity` |
+| `./.claude/skills/`, `./.agents/skills/` | the same with `--project` |

@@ -45,19 +45,20 @@ mkdir -p ~/.mickro-factory && cd ~/.mickro-factory && claude
 
 Choose "Yes", then type `/exit`.
 
-## The skill for Claude Code
+## The skill for coding agents
 
-`mickro-factory` ships a Claude Code skill that knows how to install `fac` and write, check and run
-recipes. Install it to ask Claude Code to "write a recipe that...":
+`mickro-factory` ships a skill that teaches Claude Code, Codex or Antigravity to install `fac` and to write,
+check and run recipes. Install it to ask your agent to "write a recipe that...":
 
 ```sh
-fac skill install              # into ~/.claude/skills/mickro-factory
-fac skill install --project    # into this project's .claude/skills/mickro-factory
-fac skill                      # which version is installed, and whether it is out of date
+fac skill install                       # for Claude Code, in ~/.claude/skills; later, updates every copy
+fac skill install --harness codex       # for Codex and Antigravity, which both read ~/.agents/skills
+fac skill install --project             # in this project, to share it (./.claude/skills or ./.agents/skills)
+fac skill                               # which versions are installed, and whether they are out of date
 ```
 
 The skill is versioned with the library. After you upgrade `mickro-factory`, `fac skill` reports the
-installed copy as out of date, and `fac skill install` replaces it. See
+installed copies that are out of date, and `fac skill install` replaces them. See
 [Give agents skills](../guides/skills.md#the-mickro-factory-skill).
 
 ## Sandboxes

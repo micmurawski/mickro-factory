@@ -60,6 +60,29 @@ def test_install_leaves_other_folders_alone(tmp_path, monkeypatch, capsys):
     assert (mine / "SKILL.md").read_text().startswith("---\nname: something-else")
 
 
+def test_install_for_other_harnesses(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    shared, claude = (tmp_path / folder / "skills" / "mickro-factory" for folder in (".agents", ".claude"))
+    current = skill.skill_version(skill.SOURCE)
+
+    assert main(["skill", "install", "--harness", "codex", "--harness", "antigravity"]) == 0
+    assert capsys.readouterr().out.count("for codex and antigravity") == 1  # they read the same folder
+    assert skill.skill_version(shared) == current and not claude.exists()
+    assert main(["skill"]) == 0
+    out = capsys.readouterr().out
+    assert "claude: Not installed" in out and f"codex and antigravity: Installed: {current}" in out
+
+    old = (shared / "SKILL.md").read_text().replace(f"version: {current}", "version: 0.0.1")
+    (shared / "SKILL.md").write_text(old)
+    assert main(["skill", "install"]) == 0  # updates the copy there is, and adds none
+    assert skill.skill_version(shared) == current and not claude.exists()
+
+    (tmp_path / "project").mkdir()
+    monkeypatch.chdir(tmp_path / "project")
+    assert main(["skill", "install", "--project", "--harness", "codex"]) == 0
+    assert skill.skill_version(tmp_path / "project" / ".agents" / "skills" / "mickro-factory") == current
+
+
 def test_check_validates_without_running(tmp_path, capsys):
     (tmp_path / "recipe.py").write_text(
         "from mickro_factory import Check, Flow, Step, Scripted, Reply\n"
@@ -99,9 +122,11 @@ def test_new_copies_a_starter_that_checks(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("starter", starters())
-def test_every_starter_works_on_its_own(tmp_path, monkeypatch, starter):
+def test_every_starter_works_on_its_own(tmp_path, monkeypatch, capsys, starter):
     monkeypatch.chdir(tmp_path)
     assert main(["new", "--starter", starter]) == 0
+    for name in re.findall(r"factory/[\w./-]*\w", capsys.readouterr().out):
+        assert (tmp_path / name).exists(), name
     assert not [path for path in (tmp_path / "factory").rglob("*") if path.is_symlink()]
     command = [sys.executable, "-m", "mickro_factory", "check", "factory/factory.py"]  # its imports, not ours
     done = subprocess.run(command, capture_output=True, text=True, check=False)
