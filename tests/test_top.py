@@ -1,5 +1,6 @@
 import asyncio
 import io
+import json
 import os
 import sys
 from contextlib import nullcontext
@@ -212,3 +213,49 @@ def test_top_shows_progress_and_copies_from_a_session(tmp_path, monkeypatch):
     asyncio.run(scenario())
     log.close()
     assert [command[-1] for command in handed] == ["a/execute"] and "chat" in handed[0]
+
+
+def test_top_retries_a_task_and_resumes_the_run(go, tmp_path):
+    from conftest import Person
+
+    from mickro_factory.terminal import DefaultTerminal, NoTerminal
+
+    body, _ = step("body")
+    flow = Flow(each(body, over="tasks", isolation="shared") >> Human("ok"))
+    tasks = [
+        {"id": "a", "goal": "g", "acceptance": ["x"]},
+        {"id": "b", "goal": "g", "acceptance": ["x"], "depends_on": ["a"]},
+    ]
+    assert go(flow, {"tasks": tasks}, terminal=Person(lambda request: ("blocked", "later"))).status == "blocked"
+    directory = tmp_path / "home/runs/r1"
+    (directory / "launch.json").write_text(json.dumps({"cwd": str(tmp_path)}))
+    opened, handed = [], []
+
+    class Window:
+        def open(self, command, *, cwd, title):
+            opened.append((command, cwd, title))
+
+    app = Top(directory, tmp_path / "home")
+    app.hand_over = handed.append
+
+    async def scenario():
+        async with app.run_test(size=(140, 30)) as pilot:
+            await pilot.pause()
+            await pilot.press("T")  # the each itself is no task
+            await pilot.press("j", "T")
+            assert app._retrying == "tasks[a]"
+            await pilot.press("T")
+            await pilot.pause()
+            DefaultTerminal.use(Window())
+            try:
+                await pilot.press("R")
+                DefaultTerminal.use(NoTerminal())
+                await pilot.press("R")
+            finally:
+                DefaultTerminal.use(None)
+
+    asyncio.run(scenario())
+    events = [json.loads(line) for line in (directory / "journal.jsonl").read_text().splitlines()]
+    assert [(e["path"], e["task"]) for e in events if e["kind"] == "retry"] == [("tasks", "a")]
+    resume = [sys.executable, "-m", "mickro_factory", "--home", str(tmp_path / "home"), "resume", "--id", "r1"]
+    assert opened == [(resume, tmp_path, "fac resume r1")] and handed == [resume]

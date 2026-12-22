@@ -25,10 +25,8 @@ from .review import Ticket, pending
 from .sandbox import SandboxError
 from .scaffold import copy, starters
 from .skill import install, library_version, skill_version, target
-from .status import Chat, default_home, load, load_all
+from .status import LAUNCH, Chat, default_home, load, load_all
 from .watch import choose, find, follow, follow_all, show_agents, show_runs
-
-LAUNCH = "launch.json"  # how to start this run again
 
 
 def _plain(text: str) -> str:
@@ -211,6 +209,7 @@ def _retry(args: argparse.Namespace) -> int:
         if not args.steps:
             steps = journal.moved_on()
             print("\n".join(steps) if steps else "No step to retry: fac resume runs failed steps again by itself.")
+            print("A task of an each, finished or not: fac retry 'tasks[ID]'", file=sys.stderr)
             return 0
         for path in args.steps:
             journal.retry(path)
@@ -447,7 +446,9 @@ def _parser() -> argparse.ArgumentParser:
     resume.add_argument("--quiet", action="store_true", help="hide the progress display")
 
     retry = add("retry", _retry, "run steps again on resume, such as tasks that did not finish")
-    retry.add_argument("steps", nargs="*", metavar="STEP", help="steps to run again (default: list them)")
+    retry.add_argument(
+        "steps", nargs="*", metavar="STEP", help="steps, or one task as tasks[ID], to run again (default: list them)"
+    )
     retry.add_argument("--id", help="run (default: the most recent)")
 
     listing = add("list", _list, "list runs, or the agents of a run")
