@@ -12,7 +12,8 @@ people approve it, and work that isn't good enough goes back. A **recipe** is a 
 one `Flow`; `fac` runs it.
 
 This skill matches mickro-factory 0.3.7 (see `version` above). If `fac --version` reports another
-version, run `fac skill install` to get the skill that matches it.
+version, run `fac skill install` to update every installed copy of the skill. `--harness claude`, `codex` or
+`antigravity` installs it for that tool.
 
 ## Install the CLI
 

@@ -25,7 +25,7 @@ from .recipe import load_flow
 from .review import Ticket, pending
 from .sandbox import SandboxError
 from .scaffold import copy, starters
-from .skill import install, library_version, skill_version, target
+from .skill import FOLDERS, SOURCE, install, library_version, skill_version, targets
 from .status import LAUNCH, Chat, default_home, load, load_all
 from .watch import choose, find, follow, follow_all, show_agents, show_runs
 
@@ -369,28 +369,38 @@ def _new(args: argparse.Namespace) -> int:
     recipe = copy(args.starter, args.directory)
     shown = args.directory.as_posix().rstrip("/")
     print(f"Created {shown}/ from the {args.starter} starter. Next:")
-    print(f"  1. Read {shown}/README.md, then set your commands at the top of {shown}/factory.py.")
-    print(f"  2. Keep, change or remove stages; each step's prompt is a file in {shown}/prompts/.")
+    settings = next(folder for folder in (args.directory / "sdlc", args.directory) if folder.is_dir()).as_posix()
+    print(f"  1. Read {shown}/README.md, then set your commands at the top of {settings}/factory.py.")
+    prompts = f"; each step's prompt is a file in {settings}/prompts/" if Path(settings, "prompts").is_dir() else ""
+    print(f"  2. Keep, change or remove stages{prompts}.")
     print(f"  3. fac check {recipe.as_posix()}")
     print(f"  4. fac run {recipe.as_posix()} --budget 30")
     return 0
 
 
 def _skill(args: argparse.Namespace) -> int:
-    destination, packaged = target(args.project), skill_version(Path(__file__).parent / "skill")
-    installed = skill_version(destination)
+    packaged = skill_version(SOURCE)
+    places = targets(args.project, args.harness or FOLDERS)
     if args.do == "install":
-        before, after = install(destination)
-        change = f"{before} -> {after}" if before and before != after else after
-        print(f"Installed the mickro-factory skill {change} in {destination}")
+        if not args.harness:  # update every copy there is; the first one is Claude Code's
+            places = {path: who for path, who in places.items() if skill_version(path)} or targets(
+                args.project, ["claude"]
+            )
+        for path, who in places.items():
+            before, after = install(path)
+            change = f"{before} -> {after}" if before and before != after else after
+            print(f"Installed the mickro-factory skill {change} for {' and '.join(who)} in {path}")
         return 0
     print(f"mickro-factory {library_version()}, skill {packaged}")
-    if installed is None:
-        print(f"Not installed in {destination}. Install it with: fac skill install{' --project' * args.project}")
-    elif installed != packaged:
-        print(f"Installed: {installed} in {destination}, out of date. Update it with: fac skill install")
-    else:
-        print(f"Installed: {installed} in {destination}")
+    for path, who in places.items():
+        installed, names = skill_version(path), " and ".join(who)
+        command = f"fac skill install --harness {who[0]}{' --project' * args.project}"
+        if installed is None:
+            print(f"{names}: Not installed in {path}. Install it with: {command}")
+        elif installed != packaged:
+            print(f"{names}: Installed: {installed} in {path}, out of date. Update it with: {command}")
+        else:
+            print(f"{names}: Installed: {installed} in {path}")
     return 0
 
 
@@ -499,9 +509,15 @@ def _parser() -> argparse.ArgumentParser:
     chat.add_argument("--id", help="run (default: the latest)")
 
     add("inbox", _inbox, "list what is waiting for you")
-    skill = add("skill", _skill, "show or install the Claude Code skill for writing recipes")
+    skill = add("skill", _skill, "show or install the skill that teaches coding agents to write recipes")
     skill.add_argument("do", nargs="?", choices=["install"], metavar="install")
-    skill.add_argument("--project", action="store_true", help="this project's .claude/skills, not your own")
+    skill.add_argument("--project", action="store_true", help="this project's skills, not your own")
+    skill.add_argument(
+        "--harness",
+        action="append",
+        choices=list(FOLDERS),
+        help="the tool to install it for; repeat for more (default: update every copy, or claude if there is none)",
+    )
 
     answer = add("review", _review, "answer a request (default: the oldest)")
     answer.add_argument("agent", nargs="?")

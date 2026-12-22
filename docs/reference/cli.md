@@ -22,7 +22,7 @@ fac [--home DIR] [--version] COMMAND      (also installed as: mickro-factory)
 | `top [--id ID]` | See every task of a run and what it is doing, live or afterwards. Needs the `tui` extra. |
 | `inbox` | List what is waiting for you, as `fac review` commands. |
 | `review [AGENT] [--id ID]` | Answer a request: the oldest one, of all runs unless `--id` is given. |
-| `skill [install] [--project]` | Show, or install, the Claude Code skill for writing recipes. |
+| `skill [install] [--harness NAME] [--project]` | Show, or install, the skill that teaches coding agents to write recipes. |
 
 Run any command with `--help` for its options. Errors print `fac: <message>` and exit with 2;
 Ctrl-C exits with 130.
@@ -173,13 +173,16 @@ choices are in [Bring people into the loop](../guides/people.md).
 ## fac skill
 
 ```text
-fac skill [install] [--project]
+fac skill [install] [--harness claude|codex|antigravity]... [--project]
 ```
 
-Without `install`, prints the library's version, the packaged skill's version, and whether the
+Without `install`, prints the library's version, the packaged skill's version, and whether each tool's
 installed copy is missing, current or out of date. `install` copies the skill into
-`~/.claude/skills/mickro-factory`, or with `--project` into `./.claude/skills/mickro-factory`,
-replacing an older copy. See [Give agents skills](../guides/skills.md#the-mickro-factory-skill).
+`~/.claude/skills/mickro-factory` for `claude`, or `~/.agents/skills/mickro-factory`, which `codex` and
+`antigravity` share, replacing an older copy; with `--project`, into the same folders of the current
+directory. Repeat `--harness` for more tools. Without it, `install` updates every copy there is, or
+installs for `claude` when there is none. See
+[Give agents skills](../guides/skills.md#the-mickro-factory-skill).
 
 ## Environment
 
