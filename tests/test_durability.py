@@ -53,7 +53,7 @@ def lines(path):
     return path.read_text().splitlines() if path.exists() else []
 
 
-@pytest.mark.parametrize("stop", [signal.SIGKILL, signal.SIGHUP, signal.SIGTERM])
+@pytest.mark.parametrize("stop", [signal.SIGKILL, signal.SIGHUP, signal.SIGTERM, "fac stop"])
 def test_killed_during_parallel_tasks(tmp_path, repo, stop, capsys, monkeypatch):
     agent = tmp_path / "agent.sh"
     agent.write_text(AGENT.format(root=tmp_path))
@@ -64,7 +64,11 @@ def test_killed_during_parallel_tasks(tmp_path, repo, stop, capsys, monkeypatch)
     process = subprocess.Popen([*command, "run", str(recipe), "--id", "x"], cwd=repo, start_new_session=True)
     beats = tmp_path / "beats"
     wait_for(lambda: len(set(lines(beats))) == 2)
-    process.send_signal(stop)
+    home = ["--home", str(tmp_path / "home")]
+    if stop == "fac stop":
+        assert main([*home, "stop"]) == 0 and "fac resume --id x" in capsys.readouterr().err
+    else:
+        process.send_signal(stop)
     process.wait(20)
     time.sleep(0.5)  # The guards notice and kill their agents.
     count = len(lines(beats))
@@ -81,6 +85,8 @@ def test_killed_during_parallel_tasks(tmp_path, repo, stop, capsys, monkeypatch)
     assert len(sessions) == 5  # a and b twice, c once.
     files = subprocess.check_output(["git", "ls-tree", "--name-only", "factory/x/main"], cwd=repo, text=True).split()
     assert len([name for name in files if name.startswith("work-")]) == 3
+    assert main([*home, "stop"]) == 2 and "No run is running" in capsys.readouterr().err
+    assert main([*home, "stop", "--id", "x"]) == 2 and "'x' is not running" in capsys.readouterr().err
 
 
 def test_interrupted_step_gets_its_instructions_again(go):

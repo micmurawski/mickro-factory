@@ -16,6 +16,19 @@ class RunActive(RuntimeError):
     """Another process is running this run."""
 
 
+def active(directory: Path) -> bool:
+    """Whether a process holds this run's journal, that is, is running it."""
+    if not (directory / "run.lock").exists():
+        return False
+    with (directory / "run.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(lock, fcntl.LOCK_UN)
+    return False
+
+
 class Journal:
     """One writer per run directory, enforced with a file lock."""
 

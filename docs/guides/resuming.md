@@ -1,6 +1,7 @@
 # Resume and recover
 
-Stop a run any way you like: Ctrl-C, closing the window, a crash or a reboot. Continue it with:
+Stop a run any way you like: Ctrl-C, closing the window, `fac stop` from another terminal, a crash or
+a reboot. Continue it with:
 
 ```sh
 fac resume                    # the most recent unfinished run that is not running

@@ -13,6 +13,7 @@ fac [--home DIR] [--version] COMMAND      (also installed as: mickro-factory)
 | `new [DIRECTORY] [--starter sdlc\|research]` | Start a recipe from a starter, in a new folder. |
 | `check RECIPE.PY[:FLOW] [--input NAME=VALUE …]` | Validate a recipe without running anything, and print its graph. |
 | `resume [--id ID] [--budget USD] [--budget-tokens N] [--permissions MODE] [--quiet]` | Continue an unfinished run where it stopped. |
+| `stop [--id ID] [--wait SECONDS]` | Stop a running run as Ctrl-C in its window would; resume it later. |
 | `retry [STEP …] [--id ID]` | Run steps again on the next resume, such as tasks that did not finish; without `STEP`, list them. |
 | `list runs` | Every run: id, flow, state, start time and cost. |
 | `list agents [--id ID]` | Every step and task of a run: state, stage, round, time and cost. |
@@ -87,6 +88,18 @@ Continues a run with the recipe, working directory and limits from its `launch.j
 the most recent run that is neither finished nor running. New `--budget` or `--budget-tokens` values
 replace the old ones. A run started from Python has no `launch.json`: run that script again with the
 same `run_id`.
+
+## fac stop
+
+```text
+fac stop [--id ID] [--wait SECONDS]
+```
+
+Stops a running run from another terminal, as Ctrl-C in its window would: its agents are stopped,
+and `fac resume` continues it. Without `--id`, the run that is running; if several are, name one.
+Waits up to `--wait` seconds (default 60) for the run to let go of its journal, and exits with 1 if
+it is still stopping. A run started from Python is ended by SIGTERM instead, as after a crash; it
+resumes the same way.
 
 ## fac retry
 
