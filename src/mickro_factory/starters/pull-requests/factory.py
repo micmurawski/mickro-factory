@@ -3,20 +3,29 @@
 fac run factory/factory.py --id shop --budget 20
 """
 
+import os
+
 from pull_requests import PROPOSAL, PROPOSE, land
 
-from mickro_factory import Check, Claude, Flow, Human, Pass, Step, TaskFile, each
+from mickro_factory import Check, Flow, Human, Pass, Step, TaskFile, agent, each
 
 # Your environment (more settings are at the top of pull_requests.py) ---------------------
 TESTS = "pytest -q"
 COMMANDS = ["Bash(pytest *)"]  # what the coding agent may run, besides reading and editing
+HARNESS = os.environ.get("MF_HARNESS", "claude")  # claude, codex, antigravity or opencode
 
 Release = Pass("release", "tag a version and publish it, now that every pull request is merged")
+
+
+def worker(*, runs: list[str] = ()):
+    """An agent of the chosen harness. It may read the workspace, and run what it is allowed to."""
+    return agent(harness=HARNESS, allowed=runs)
+
 
 # The steps -------------------------------------------------------------------------------
 Plan = Step(
     "plan",
-    Claude(),
+    worker(),
     "Ask me what to build, one question at a time, and read the code it touches. Then split it into small tasks, "
     "each a pull request that can be reviewed and merged on its own, with testable acceptance criteria. "
     "A task that needs another one's code depends on it.",
@@ -25,7 +34,7 @@ Plan = Step(
 )
 Code = Step(
     "code",
-    Claude(allowed_tools=COMMANDS),
+    worker(runs=COMMANDS),
     f"Implement the task, test first.\n\n{PROPOSE}",
     inputs=["task"],
     outputs={"proposal": PROPOSAL},

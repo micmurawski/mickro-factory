@@ -26,14 +26,15 @@ fac skill install                # optional: teach your coding agent to write re
 ```
 
 You need Python 3.11+, git, macOS or Linux, and [Claude Code](https://claude.com/claude-code) for the
-`Claude` agents. This is an early version, so the API may still change.
+`Claude` agents. `Codex`, `Antigravity` and `OpenCode` work as well. This is an early version, so the
+API may still change.
 
 `fac skill install` copies the `mickro-factory` skill into `~/.claude/skills` for Claude Code; add
-`--harness codex` or `--harness antigravity` for those (`~/.agents/skills`), and `--project` for this
-project only. Then you can ask your agent to "write a recipe that..." and it knows the building blocks, the
-usual mistakes, and to check the recipe before running it. The skill is versioned
-with the library: `fac skill` tells you when an installed copy is out of date, and `fac skill install`
-updates it.
+`--harness codex` or `--harness antigravity` for those (`~/.agents/skills`), `--harness opencode` for
+OpenCode (`~/.config/opencode/skills`), and `--project` for this project only. Then you can ask your
+agent to "write a recipe that..." and it knows the building blocks, the usual mistakes, and to check
+the recipe before running it. The skill is versioned with the library: `fac skill` tells you when an
+installed copy is out of date, and `fac skill install` updates it.
 
 ## The building blocks
 
@@ -325,7 +326,7 @@ The heart of it, slightly shortened:
 Specified = (Spec * SpecReview).limit(3) * Human("approve-spec")
 Planned = (Plan * PlanReview).limit(3) * Human("approve-plan")
 Built = each((Code * Tests * Lint * TaskReview).limit(5) * Merge(), over="tasks", concurrency=3)
-Hardened = (Harden * Tests * Lint * BranchReview).limit(3)
+Hardened = (Harden * Verify * Tests * Lint * BranchReview).limit(3)
 
 factory = Flow(Interview >> Specified >> Planned >> Built >> Hardened >> Proposed >> Released >> Deploy >> Monitor)
 ```
@@ -341,11 +342,19 @@ Deploy = Pass("deploy", "deploy to staging, run smoke tests, then deploy to prod
 rest of the factory stays the same.
 
 Its agents use skills by Matt Pocock, Jesse Vincent and Addy Osmani, which come with the starter as
-a plugin in [`plugin/`](src/mickro_factory/starters/sdlc/plugin), so you install nothing. Pass skills to
-your own agents the same way:
+a plugin in [`plugin/`](src/mickro_factory/starters/sdlc/plugin), so you install nothing. Each agent
+gets one skill, the one its job needs: an agent told about four skills uses none of them well. Pass
+skills to your own agents the same way:
 
 ```python
 Claude(plugins=["path/to/plugin"], skills=["sdlc:tdd"], allowed_tools=["Skill"])
+```
+
+The starter does not insist on Claude Code: `HARNESS` at the top of `factory.py` says which tool runs
+the agents, and `MF_HARNESS` says it without touching the recipe.
+
+```python
+HARNESS = os.environ.get("MF_HARNESS", "claude")  # claude, codex, antigravity or opencode
 ```
 
 ### 12. Deep research
@@ -480,14 +489,15 @@ result = await factory.run({"idea": "A todo app"}, workspace="path/to/repo", bud
 print(result.status, result.branch)
 ```
 
-## Other agents: Codex and Antigravity
+## Other agents: Codex, Antigravity and OpenCode
 
-`Claude` is one harness among three. `Codex` runs OpenAI's [Codex CLI](https://developers.openai.com/codex)
-(`codex exec`), and `Antigravity` runs Google's [Antigravity CLI](https://antigravity.google/docs/cli/headless)
-(`agy -p`). Mix them freely, for example one agent writes and another reviews:
+`Claude` is one harness among four. `Codex` runs OpenAI's [Codex CLI](https://developers.openai.com/codex)
+(`codex exec`), `Antigravity` runs Google's [Antigravity CLI](https://antigravity.google/docs/cli/headless)
+(`agy -p`), and `OpenCode` runs [OpenCode](https://opencode.ai) (`opencode run`). Mix them freely, for
+example one agent writes and another reviews:
 
 ```python
-from mickro_factory import Antigravity, Check, Claude, Codex, Flow, Step
+from mickro_factory import Antigravity, Check, Claude, Codex, Flow, OpenCode, Step
 
 Code = Step("code", Codex(config={"model_reasoning_effort": "medium"}), "Add a --verbose flag to cli.py.")
 Review = Step("review", Antigravity(allow=["command(pytest)"]), "Review the change strictly.")
@@ -496,19 +506,19 @@ Polish = Step("polish", Claude(), "Tidy the docstrings you touched.")
 factory = Flow(Code * Check("tests", "pytest -q") * Review >> Polish)
 ```
 
-| | `Claude` | `Codex` | `Antigravity` |
-| --- | --- | --- | --- |
-| Final status, summary, feedback | yes | yes (`--output-schema`) | yes (`--json-schema`) |
-| Continues its conversation | yes | yes (`exec resume`) | yes (`--conversation`) |
-| Tokens | yes | yes | yes |
-| Dollars | yes, reported by Claude | with `price=(input, output)` | with `price=(input, output)` |
-| Interactive steps, chat in `fac review` | yes | yes | yes |
-| Permissions | `allowed_tools` | `sandbox` (read-only, workspace-write, ...) | `mode`, `allow=["command(git)"]` |
-| Extra instructions | `system_prompt` | `instructions` | `instructions` (put before the prompt) |
+| | `Claude` | `Codex` | `Antigravity` | `OpenCode` |
+| --- | --- | --- | --- | --- |
+| Final status, summary, feedback | yes | yes (`--output-schema`) | yes (`--json-schema`) | yes, asked for in the prompt |
+| Continues its conversation | yes | yes (`exec resume`) | yes (`--conversation`) | yes (`--session`) |
+| Tokens | yes | yes | yes | yes |
+| Dollars | yes, reported by Claude | with `price=(input, output)` | with `price=(input, output)` | yes, reported by OpenCode |
+| Interactive steps, chat in `fac review` | yes | yes | yes | yes |
+| Permissions | `allowed_tools` | `sandbox` (read-only, workspace-write, ...) | `mode`, `allow=["command(git)"]` | `permissions`, as OpenCode's own rules |
+| Extra instructions | `system_prompt` | `instructions` | `instructions` (put before the prompt) | `instructions` (put before the prompt) |
 
 Some things to know:
 
-- Log in first: `codex login`, or run `agy` once.
+- Log in first: `codex login`, or run `agy` once, or `opencode auth login`.
 - Codex and agy report tokens, not dollars. To see and budget their turns in dollars, give a price in
   USD per million input and output tokens: `Codex(model="...", price=(1.25, 10.0))`. Without one, their
   turns count towards a token budget but not a dollar budget, and `fac run` says so when it starts.
@@ -516,6 +526,8 @@ Some things to know:
   `config={"sandbox_workspace_write.network_access": True}` to let commands reach the network.
 - A headless `agy` turn can't ask either: an action that needs approval is refused, and the agent goes
   on. Allow commands with rules like `command(pytest)`.
+- An OpenCode turn runs on a private server, so its skills, its permissions and its configuration are
+  its own.
 - After an interactive step, reopening the conversation uses `codex resume --last` or
   `agy --continue`, because these tools choose their own conversation ids.
 - In Docker, the image must contain the tool (for Codex, `npm install -g @openai/codex`) and the
@@ -523,6 +535,25 @@ Some things to know:
   container; the container is the sandbox then, so use `Codex(sandbox="danger-full-access")`. The image
   in `docker/` has only Claude Code, and agy has no documented way to log in from a file or variable
   except Google Cloud credentials.
+
+### One agent, whichever harness
+
+`agent` builds the same agent for the harness you name, so a recipe can be run by another tool
+without rewriting it. `MF_HARNESS` names it for the whole run:
+
+```python
+import os
+
+from mickro_factory import agent
+
+HARNESS = os.environ.get("MF_HARNESS", "claude")  # claude, codex, antigravity or opencode
+
+builder = agent("tdd", harness=HARNESS, plugin="path/to/plugin", allowed=["Read", "Bash(pytest *)"])
+```
+
+Claude Code reads the skill from the plugin. The other harnesses have no plugin, so they get the
+skill's text in the agent's prompt, and the commands it may run as the permissions their tool
+understands. The [starters](#11-a-complete-sdlc) do this: one line says which harness runs the agents.
 
 ## When things go wrong
 

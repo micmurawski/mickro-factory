@@ -18,7 +18,7 @@ directories are created readable by you only.
         ├── launch.json         how fac resume starts the run again (runs started with fac run)
         ├── artifacts/          snapshots of the outputs steps wrote
         ├── reviews/            requests for a person, and their answers
-        ├── homes/              a home directory per conversation, in sandboxes and for Codex and agy
+        ├── homes/              a home directory per conversation, in sandboxes and for Codex, agy and OpenCode
         ├── worktrees/
         │   ├── main/           the run's integration worktree, on factory/<run-id>/main
         │   └── <task>/         one worktree per task of `each`

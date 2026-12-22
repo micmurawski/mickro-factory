@@ -1,4 +1,4 @@
-"""Codex and Antigravity, driven through stand-ins for their CLIs that print recorded output."""
+"""Codex, Antigravity and OpenCode, driven through stand-ins for their CLIs that print recorded output."""
 
 import asyncio
 import json
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from mickro_factory import Antigravity, Claude, Codex, Turn
+from mickro_factory import Antigravity, Claude, Codex, OpenCode, Turn
 from mickro_factory.models import TransientError, UsageLimitReached
 from mickro_factory.process import Leash
 from mickro_factory.sandbox import Docker, Host, Launcher, Room
@@ -29,10 +29,20 @@ AGY_OK = """{"event":"init","conversation_id":"2aee1a31-c040-4bd4-8835-5592b9e42
 {"event":"step_update","step_update":{"conversation_id":"2aee1a31-c040-4bd4-8835-5592b9e426e9","step_index":2,"state":"DONE","step_type":"agent_response","text_delta":"{\\"feedback\\":\\"\\",\\"status\\":\\"done\\",\\"summary\\":\\"pong\\"}\\n"}}
 {"event":"result","result":{"conversation_id":"2aee1a31-c040-4bd4-8835-5592b9e426e9","status":"SUCCESS","response":"{}","num_turns":1,"structured_output":{"feedback":"","status":"done","summary":"pong"},"usage":{"input_tokens":9721,"output_tokens":2292}}}"""
 
+# Recorded from opencode 2.2.7 (`opencode run --standalone --format json --session ses_...`).
+OPENCODE_OK = """{"type":"step_start","timestamp":1797949689094,"sessionID":"ses_id-1","part":{"id":"prt_1","sessionID":"ses_id-1","messageID":"msg_1","type":"step-start"}}
+{"type":"tool_use","timestamp":1797949695175,"sessionID":"ses_id-1","part":{"partID":"prt_2","sessionID":"ses_id-1","messageID":"msg_1","type":"tool","tool":"write","state":{"status":"completed","input":{"path":"a.py"},"output":"Created file successfully: a.py"}}}
+{"type":"text","timestamp":1797949698513,"sessionID":"ses_id-1","part":{"id":"prt_3","sessionID":"ses_id-1","messageID":"msg_1","type":"text","text":"{\\"status\\":\\"done\\",\\"feedback\\":\\"\\",\\"summary\\":\\"pong\\"}","time":{"start":1797949698401,"end":1797949698513}}}
+{"type":"step_finish","timestamp":1797949698518,"sessionID":"ses_id-1","part":{"id":"prt_4","sessionID":"ses_id-1","messageID":"msg_1","type":"step-finish","reason":"stop","cost":0.42,"tokens":{"input":4497,"output":4,"reasoning":0,"cache":{"read":4480,"write":0}}}}"""
 
-def fake(path, output, code=0):
-    """An executable that records its arguments and stdin, then prints `output`."""
-    path.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > args\ncat > stdin\ncat <<'EOF'\n{output}\nEOF\nexit {code}\n")
+
+def fake(path, output, code=0, error=False):
+    """An executable that records its arguments, its environment and stdin, then prints `output`."""
+    stream = ">&2" if error else ""
+    path.write_text(
+        f"#!/bin/sh\nprintf '%s\\n' \"$@\" > args\nprintf '%s' \"$OPENCODE_CONFIG_CONTENT\" > config\ncat > stdin\n"
+        f"cat <<'EOF'{stream}\n{output}\nEOF\nexit {code}\n"
+    )
     os.chmod(path, 0o755)
     return str(path)
 
@@ -211,3 +221,71 @@ def test_permissions_of_a_run_reach_every_harness(tmp_path):
         assert command.count(skip) == 1
     for command in commands(Antigravity(executable=agy, mode="plan"), "unsafe"):
         assert skip not in command
+
+    opencode = fake(tmp_path / "opencode", OPENCODE_OK)
+    for command in commands(OpenCode(executable=opencode), "auto"):
+        assert "--auto" in command
+    for command in commands(OpenCode(executable=opencode), "safe"):
+        assert "--auto" not in command
+
+
+def test_opencode_answers_and_counts_what_it_spent(tmp_path):
+    events = []
+    opencode = OpenCode(
+        model="opencode/grok-code",
+        agent="build",
+        instructions="Be brief.",
+        skills=[tmp_path / "skills"],
+        permissions=[{"action": "shell", "resource": "pytest *", "effect": "allow"}],
+        executable=fake(tmp_path / "opencode", OPENCODE_OK),
+    )
+    reply = asyncio.run(opencode.run(make_turn(tmp_path, events=events)))
+    assert (reply.status, reply.summary, reply.cost_usd) == ("done", "pong", pytest.approx(0.42))
+    assert (reply.tokens_in, reply.tokens_out) == (4497 + 4480, 4)  # what it read, cached or not
+    first = args(tmp_path)
+    assert first[0] == "run" and first[first.index("--format") + 1] == "json"
+    assert first[first.index("--session") + 1] == "ses_id-1"  # the factory's id, with the prefix OpenCode wants
+    assert first[first.index("--model") + 1] == "opencode/grok-code" and "--agent" in first
+    assert "Be brief." in "\n".join(first) and "Answer with one JSON object" in "\n".join(first)
+    assert ("tool", "write  a.py") in events and ("result", "Created file successfully: a.py") in events
+    assert not any(kind == "text" for kind, _ in events), "the final answer is not shown as text"
+    config = json.loads((tmp_path / "config").read_text())
+    assert config["skills"] == [str(tmp_path / "skills")]
+    assert {"action": "shell", "resource": "pytest *", "effect": "allow"} in config["permissions"]
+    assert {"action": "shell", "resource": "*", "effect": "ask"} in config["permissions"]  # safe asks first
+
+
+def test_opencode_failures(tmp_path):
+    turn = make_turn(tmp_path)
+    with pytest.raises(RuntimeError, match="no provider"):
+        asyncio.run(
+            OpenCode(executable=fake(tmp_path / "opencode", "no provider configured", code=1, error=True)).run(turn)
+        )
+    limit = '{"type":"error","sessionID":"ses_x","error":{"type":"provider.free-limit","message":"Free usage limit reached."}}'
+    with pytest.raises(UsageLimitReached):
+        asyncio.run(OpenCode(executable=fake(tmp_path / "opencode", limit, code=1)).run(turn))
+    busy = (
+        '{"type":"error","sessionID":"ses_x","error":{"type":"api","message":"stream disconnected before completion"}}'
+    )
+    with pytest.raises(TransientError):
+        asyncio.run(OpenCode(executable=fake(tmp_path / "opencode", busy, code=1)).run(turn))
+    prose = '{"type":"text","sessionID":"ses_x","part":{"type":"text","text":"Hi"}}\n'
+    reply = asyncio.run(OpenCode(executable=fake(tmp_path / "opencode", prose)).run(turn))
+    assert reply.status == "failed"
+
+
+def test_opencode_continues_its_conversation_and_keeps_its_configuration(tmp_path):
+    turn = make_turn(tmp_path)
+    opencode = OpenCode(skills=[tmp_path / "skills"], executable="opencode")
+    assert opencode.conversation(turn) == "ses_id-1"
+    command = opencode.chat_command(turn)
+    assert command[0] == "/bin/sh" and "--session" in command[2] and "ses_id-1" in command[2]
+    assert "OPENCODE_CONFIG_CONTENT=" in command[2] and "skills" in command[2]  # the chat has them too
+    started = opencode.start_command(turn)
+    assert "--prompt" in started[2] and "Answer with one JSON object" in started[2]
+
+
+def test_opencode_counts_tokens_when_the_price_is_known(tmp_path):
+    opencode = OpenCode(price=(1.25, 10), executable=fake(tmp_path / "opencode", OPENCODE_OK))
+    reply = asyncio.run(opencode.run(make_turn(tmp_path)))
+    assert reply.cost_usd == pytest.approx(((4497 + 4480) * 1.25 + 4 * 10) / 1_000_000)

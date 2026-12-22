@@ -7,15 +7,15 @@ push to and approve. Nothing is approved on your machine.
 fac run factory/factory.py --id shop --budget 50
 ```
 
-It needs the GitHub CLI, logged in (`gh auth login`), and a remote named `origin`. It calls Claude many
-times, so keep a budget.
+It needs the GitHub CLI, logged in (`gh auth login`), and a remote named `origin`. It calls the agents
+many times, so keep a budget.
 
 | Stage | What happens | The team reviews |
 | --- | --- | --- |
 | spec | an agent interviews you, writes the spec, and a fresh agent reviews it | `REQUIREMENTS.md`, `SPEC.md` |
 | plan | the spec is split into tasks, checked by an analyst | `tasks/` |
 | tasks | each task is coded test first, checked and reviewed by an agent | one pull request per task |
-| harden | the whole change is checked and reviewed | fixes, `CHANGELOG.md`, `README.md` |
+| harden | the whole change is checked, verified and reviewed | fixes, `CHANGELOG.md`, `README.md` |
 | release | a release plan | `RELEASE.md` |
 | deploy, monitor | placeholders for your environment | |
 
@@ -48,3 +48,6 @@ The agents that review are told that what people asked for comes before the spec
 - `pull_requests.py`: the branch to merge into, how to merge, whom to ask for review, and how long to wait.
 - `factory.py`: which stages are pull requests. To approve one locally instead, use `* Human(...)` as
   `sdlc/factory.py` does.
+
+The agents run in the harness `HARNESS` names, in `sdlc/factory.py`: `claude`, `codex`, `antigravity` or
+`opencode`. See the [SDLC starter](sdlc/README.md).

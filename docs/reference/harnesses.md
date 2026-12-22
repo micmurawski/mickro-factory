@@ -8,6 +8,7 @@ A harness runs one agent turn. The factory gives it a `Turn`; it starts the agen
 | `Claude` | `claude -p --output-format stream-json` | `--json-schema` | `--resume <session>` | yes, subagents included | reported by Claude Code |
 | `Codex` | `codex exec --json` | `--output-schema` | `codex exec resume <thread>` | yes | with `price` |
 | `Antigravity` | `agy --print --output-format stream-json` | `--json-schema` | `--conversation <id>` | yes | with `price` |
+| `OpenCode` | `opencode run --format json` | asked for in the prompt | `--session <id>` | yes | reported by OpenCode |
 | `Scripted` | your function | its `Reply` | | what it returns | what it returns |
 
 Every harness:
@@ -78,6 +79,67 @@ Antigravity(model=None, effort=None, instructions=None, mode="accept-edits", all
 | `price` | `(input, output)` in USD per million tokens |
 
 Interactive steps start `agy --prompt-interactive`.
+
+## OpenCode
+
+```python
+OpenCode(model=None, agent=None, instructions=None, skills=(), permissions=(), config={},
+         extra_args=(), standalone=True, executable="opencode", price=None)
+```
+
+| Option | Becomes |
+| --- | --- |
+| `model` | `--model`, as `provider/model` |
+| `agent` | `--agent`: `build`, `plan` or `general` |
+| `instructions` | put before the prompt |
+| `skills` | directories that hold skills, in OpenCode's own `skills` setting |
+| `permissions` | rules such as `{"action": "shell", "resource": "pytest *", "effect": "allow"}` |
+| `config` | more of OpenCode's own configuration, merged with the rest |
+| `extra_args` | added to every command |
+| `standalone` | run a private server, so this agent's configuration is its own |
+| `price` | `(input, output)` in USD per million tokens, to count turns in dollars your own way |
+
+The factory's session ids are OpenCode's session ids, with the `ses` it insists on, so later rounds,
+resumed runs and chats continue the same conversation.
+
+OpenCode has no flag for the final answer, so the harness asks for one JSON object in the prompt and
+reads it out of the agent's last message.
+
+OpenCode reports what a turn cost, so a dollar budget counts it. With `price`, its own number is not
+used.
+
+A private server is started for every turn, which is what makes this agent's configuration, its
+permissions and its skills its own. Turn `standalone` off to share OpenCode's background service
+instead: then the configuration below is ignored, and the tool's own settings are used.
+
+In `safe` mode a command the recipe does not allow is refused, as it is for the other harnesses; in
+`auto` and `unsafe` mode `--auto` approves everything that is not denied.
+
+## The agent helper
+
+`mickro_factory.agent` builds the same agent for whichever harness you name, so a recipe can be run
+by another tool without rewriting it:
+
+```python
+from mickro_factory import agent
+
+builder = agent("tdd", plugin="path/to/plugin", allowed=["Read", "Bash(pytest *)"])
+```
+
+| Option | Meaning |
+| --- | --- |
+| `skill` | the name of a skill in the plugin, e.g. `tdd`. Each agent gets one. |
+| `harness` | `claude`, `codex`, `antigravity` or `opencode`; the `MF_HARNESS` variable, else `claude` |
+| `plugin` | the directory that holds the skills |
+| `allowed` | the tools the agent may use, as Claude Code names them: `Read`, `Bash(pytest *)` |
+| `model` | the model to run, as each tool names it |
+
+Claude Code reads the skill from the plugin. The other harnesses have no plugin, so they get the
+skill's text in their prompt, and the tools as the permissions their tool understands. Codex cannot
+restrict commands, so its sandbox is what bounds it.
+
+Each agent gets one skill. OpenCode hides the others from the model, so it cannot reach for one by
+accident.
 
 ## Scripted
 

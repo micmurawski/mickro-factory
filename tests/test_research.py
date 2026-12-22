@@ -43,7 +43,8 @@ def test_agents_may_search_the_web_and_use_the_plugin_skills(research):
     used = {skill.split(":")[1] for agent in agents for skill in agent.harness.skills}
     assert used == installed == {"sourcing", "challenging"}
     for agent in agents:
-        assert {"WebSearch", "WebFetch", "Skill"} <= set(agent.harness.allowed_tools), agent.name
+        assert {"WebSearch", "WebFetch"} <= set(agent.harness.allowed_tools), agent.name
+        assert len(agent.harness.skills) <= 1, f"{agent.name} has more than one skill"
         assert not [tool for tool in agent.harness.allowed_tools if tool.startswith("Bash")], agent.name
 
 
@@ -136,7 +137,7 @@ class Reader:
 
 def test_a_run_explores_challenges_stops_when_enough_and_reports(repo, tmp_path, monkeypatch):
     agents = Researchers()
-    monkeypatch.setattr(mickro_factory, "Claude", lambda **options: Scripted(agents, chat=["chat"]))
+    monkeypatch.setattr(mickro_factory.agents, "Claude", lambda **options: Scripted(agents, chat=["chat"]))
     research = SimpleNamespace(**runpy.run_path(str(RECIPE)))
     home = tmp_path / "home"
 

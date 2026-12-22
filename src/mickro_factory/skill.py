@@ -11,8 +11,13 @@ from pathlib import Path
 
 NAME = "mickro-factory"
 SOURCE = Path(__file__).parent / "skill"
-# Where each tool finds skills, in the home directory and in a project alike.
-FOLDERS = {"claude": ".claude", "codex": ".agents", "antigravity": ".agents"}
+# Where each tool finds skills: its own folder in the home directory, and in a project.
+FOLDERS = {
+    "claude": (".claude/skills", ".claude/skills"),
+    "codex": (".agents/skills", ".agents/skills"),
+    "antigravity": (".agents/skills", ".agents/skills"),
+    "opencode": (".config/opencode/skills", ".opencode/skills"),
+}
 
 
 def library_version() -> str:
@@ -37,9 +42,9 @@ def targets(project: bool, harnesses: Iterable[str] = FOLDERS) -> dict[Path, lis
     """Where these tools find personal skills, or this project's: each folder, with the tools that read it."""
     base = Path.cwd() if project else Path.home()
     found: dict[Path, list[str]] = {}
-    for harness, folder in FOLDERS.items():
+    for harness, folders in FOLDERS.items():
         if harness in harnesses:
-            found.setdefault(base / folder / "skills" / NAME, []).append(harness)
+            found.setdefault(base / (folders[1] if project else folders[0]) / NAME, []).append(harness)
     return found
 
 

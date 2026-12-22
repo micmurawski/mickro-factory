@@ -1,12 +1,13 @@
-# Use Codex and Antigravity
+# Use Codex, Antigravity and OpenCode
 
-`Claude` is one harness among three. `Codex` runs OpenAI's [Codex CLI](https://developers.openai.com/codex)
-(`codex exec`), and `Antigravity` runs Google's
-[Antigravity CLI](https://antigravity.google/docs/cli/headless) (`agy`). Mix them freely; for example
+`Claude` is one harness among four. `Codex` runs OpenAI's [Codex CLI](https://developers.openai.com/codex)
+(`codex exec`), `Antigravity` runs Google's
+[Antigravity CLI](https://antigravity.google/docs/cli/headless) (`agy`), and `OpenCode` runs
+[OpenCode](https://opencode.ai) (`opencode run`). Mix them freely; for example
 one agent writes and another reviews:
 
 ```python
-from mickro_factory import Antigravity, Check, Claude, Codex, Flow, Step
+from mickro_factory import Antigravity, Check, Claude, Codex, Flow, OpenCode, Step
 
 Code = Step("code", Codex(config={"model_reasoning_effort": "medium"}), "Add a --verbose flag to cli.py.")
 Review = Step("review", Antigravity(allow=["command(pytest)"]), "Review the change strictly.")
@@ -15,21 +16,22 @@ Polish = Step("polish", Claude(), "Tidy the docstrings you touched.")
 factory = Flow(Code * Check("tests", "pytest -q") * Review >> Polish)
 ```
 
-Log in first: `codex login`, or run `agy` once.
+Log in first: `codex login`, or run `agy` once. OpenCode logs in with `opencode auth login`, or with
+the provider of your choice.
 
 ## How they compare
 
-| | `Claude` | `Codex` | `Antigravity` |
-| --- | --- | --- | --- |
-| Final status, summary, feedback | yes (`--json-schema`) | yes (`--output-schema`) | yes (`--json-schema`) |
-| Continues its conversation | yes (`--resume`) | yes (`exec resume`) | yes (`--conversation`) |
-| Tokens | yes | yes | yes |
-| Dollars | yes, reported by Claude | with `price=(input, output)` | with `price=(input, output)` |
-| Interactive steps and chats | yes | yes | yes |
-| Permissions | `allowed_tools`, `permission_mode` | `sandbox` (read-only, workspace-write, danger-full-access) | `mode`, `allow=["command(git)"]` |
-| Extra instructions | `system_prompt` | `instructions` | `instructions` (put before the prompt) |
+| | `Claude` | `Codex` | `Antigravity` | `OpenCode` |
+| --- | --- | --- | --- | --- |
+| Final status, summary, feedback | yes (`--json-schema`) | yes (`--output-schema`) | yes (`--json-schema`) | yes, asked for in the prompt |
+| Continues its conversation | yes (`--resume`) | yes (`exec resume`) | yes (`--conversation`) | yes (`--session`) |
+| Tokens | yes | yes | yes | yes |
+| Dollars | yes, reported by Claude | with `price=(input, output)` | with `price=(input, output)` | yes, reported by OpenCode |
+| Interactive steps and chats | yes | yes | yes | yes |
+| Permissions | `allowed_tools`, `permission_mode` | `sandbox` (read-only, workspace-write, danger-full-access) | `mode`, `allow=["command(git)"]` | `permissions`, as OpenCode's own rules |
+| Extra instructions | `system_prompt` | `instructions` | `instructions` (put before the prompt) | `instructions` (put before the prompt) |
 
-All three options are in the [harness reference](../reference/harnesses.md).
+All four options are in the [harness reference](../reference/harnesses.md).
 
 ## Codex
 
@@ -77,12 +79,66 @@ Antigravity(
 - `agy` has no system-prompt flag, so `instructions` are put before the first prompt of a
   conversation.
 
+## OpenCode
+
+```python
+from mickro_factory import OpenCode
+
+OpenCode(
+    model=None,                    # --model, as provider/model
+    agent=None,                    # --agent: build, plan or general
+    instructions=None,             # put before the prompt
+    skills=(),                     # directories that hold skills
+    permissions=(),                # rules such as {"action": "shell", "resource": "pytest *", ...}
+    config={},                     # more of OpenCode's own configuration
+    extra_args=(),
+    standalone=True,               # a private server, so this agent's configuration is its own
+    executable="opencode",
+    price=None,                    # (input, output) in USD per million tokens
+)
+```
+
+- A turn runs `opencode run --format json`, and reads the answer out of the agent's last message.
+- The agent's skills, permissions and configuration travel with it, in `OPENCODE_CONFIG_CONTENT`. A
+  private server is started for the turn, so nothing of it leaks into OpenCode's own settings, and
+  nothing of OpenCode's leaks into it. With `standalone=False` the background service is used instead,
+  and that configuration is ignored.
+- In `safe` mode a command the recipe does not allow is refused; in `auto` and `unsafe` mode
+  everything that is not denied is approved.
+- OpenCode reports what a turn cost, so a dollar budget counts it. With `price`, its own number is not
+  used.
+
+## One agent, whichever harness
+
+A recipe that names its harness in one place can be run by another tool without rewriting it. The
+`agent` helper builds the same agent for the harness you name, and `MF_HARNESS` names it for the whole
+run:
+
+```python
+import os
+
+from mickro_factory import agent
+
+HARNESS = os.environ.get("MF_HARNESS", "claude")  # claude, codex, antigravity or opencode
+
+builder = agent("tdd", harness=HARNESS, plugin="path/to/plugin", allowed=["Read", "Bash(pytest *)"])
+```
+
+Claude Code reads the skill from the plugin. The other harnesses have no plugin, so they get the
+skill's text in their prompt, and the tools as the permissions their tool understands. Codex cannot
+restrict commands, so its sandbox is what bounds it. Each agent gets one skill: OpenCode hides the
+others from the model, so it cannot reach for one by accident.
+
+The [starters](../guides/sdlc.md) do this: one line at the top of `factory.py` says which harness runs
+the agents.
+
 ## Conversations
 
-Codex and `agy` choose their own conversation ids. The factory keeps a map in the conversation's home,
-so later rounds, resumed runs and chats continue the right conversation. If the conversation cannot
-be reopened, a new one starts. After an interactive step, whose id the factory never sees, reopening
-the conversation uses `codex resume --last` or `agy --continue`: the newest conversation.
+Codex, `agy` and OpenCode choose their own conversation ids. The factory keeps a map in the
+conversation's home, so later rounds, resumed runs and chats continue the right conversation. If the
+conversation cannot be reopened, a new one starts. After an interactive step, whose id the factory
+never sees, reopening the conversation uses `codex resume --last` or `agy --continue`: the newest
+conversation.
 
 ## Costs
 

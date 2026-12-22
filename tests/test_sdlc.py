@@ -2,11 +2,14 @@
 
 import json
 import re
+import runpy
 from pathlib import Path
 
 from sdlc import factory as sdlc
 
-from mickro_factory import Claude, Step, Turn
+from mickro_factory import Claude, Codex, Step, Turn
+
+RECIPE = Path(__file__).resolve().parents[1] / "src" / "mickro_factory" / "starters" / "sdlc" / "factory.py"
 
 
 def test_recipe_is_wired_correctly():
@@ -46,10 +49,21 @@ def test_agents_load_the_plugin_and_may_invoke_skills(tmp_path):
     for step in agents():
         args = step.harness._options(turn)
         assert args[args.index("--plugin-dir") + 1] == str(sdlc.PLUGIN)
-        allowed = next(arg for arg in args if arg.startswith("--allowedTools="))
-        assert "Skill" in allowed.removeprefix("--allowedTools=").split(","), step.name
+        allowed = (
+            next(arg for arg in args if arg.startswith("--allowedTools=")).removeprefix("--allowedTools=").split(",")
+        )
+        assert len(step.harness.skills) <= 1, f"{step.name} has more than one skill"
+        assert ("Skill" in allowed) == bool(step.harness.skills), step.name
 
 
 def test_plugin_has_no_links_or_files_outside_it():
     for path in Path(sdlc.PLUGIN).rglob("*"):
         assert not path.is_symlink(), path
+
+
+def test_the_harness_can_be_another_one(monkeypatch):
+    monkeypatch.setenv("MF_HARNESS", "codex")
+    recipe = runpy.run_path(str(RECIPE))
+    harnesses = [unit.harness for unit in recipe["factory"].walk() if getattr(unit, "harness", None)]
+    assert harnesses and all(isinstance(harness, Codex) for harness in harnesses)
+    assert recipe["HARNESS"] == "codex"

@@ -31,8 +31,9 @@ keep them on your `PATH`:
 | `Claude` | [Claude Code](https://claude.com/claude-code), `claude` | Run `claude` once. |
 | `Codex` | [Codex CLI](https://developers.openai.com/codex), `codex` | `codex login` |
 | `Antigravity` | [Antigravity CLI](https://antigravity.google/docs/cli/headless), `agy` | Run `agy` once. |
+| `OpenCode` | [OpenCode](https://opencode.ai), `opencode` | `opencode auth login`, or the provider of your choice. |
 
-See [Use Codex and Antigravity](../guides/other-agents.md) for what differs between them.
+See [Use Codex, Antigravity and OpenCode](../guides/other-agents.md) for what differs between them.
 
 ## Trust the factory's folder
 
@@ -47,12 +48,13 @@ Choose "Yes", then type `/exit`.
 
 ## The skill for coding agents
 
-`mickro-factory` ships a skill that teaches Claude Code, Codex or Antigravity to install `fac` and to write,
-check and run recipes. Install it to ask your agent to "write a recipe that...":
+`mickro-factory` ships a skill that teaches Claude Code, Codex, Antigravity or OpenCode to install `fac` and
+to write, check and run recipes. Install it to ask your agent to "write a recipe that...":
 
 ```sh
 fac skill install                       # for Claude Code, in ~/.claude/skills; later, updates every copy
 fac skill install --harness codex       # for Codex and Antigravity, which both read ~/.agents/skills
+fac skill install --harness opencode    # for OpenCode, in ~/.config/opencode/skills
 fac skill install --project             # in this project, to share it (./.claude/skills or ./.agents/skills)
 fac skill                               # which versions are installed, and whether they are out of date
 ```

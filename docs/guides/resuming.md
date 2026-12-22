@@ -78,7 +78,8 @@ already merged is not merged again.
 
 The ids are in the task files, `status.json` and `fac top`. They are the ids the tool itself uses, so
 without a sandbox `claude --resume ID` in the task's worktree works too. Codex and Antigravity choose
-theirs, so those appear once the agent has started.
+theirs, so those appear once the agent has started. OpenCode's are the factory's own, with the `ses`
+it insists on.
 
 ## What may change between attempts
 

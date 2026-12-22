@@ -173,20 +173,21 @@ choices are in [Bring people into the loop](../guides/people.md).
 ## fac skill
 
 ```text
-fac skill [install] [--harness claude|codex|antigravity]... [--project]
+fac skill [install] [--harness claude|codex|antigravity|opencode]... [--project]
 ```
 
 Without `install`, prints the library's version, the packaged skill's version, and whether each tool's
 installed copy is missing, current or out of date. `install` copies the skill into
-`~/.claude/skills/mickro-factory` for `claude`, or `~/.agents/skills/mickro-factory`, which `codex` and
-`antigravity` share, replacing an older copy; with `--project`, into the same folders of the current
-directory. Repeat `--harness` for more tools. Without it, `install` updates every copy there is, or
-installs for `claude` when there is none. See
-[Give agents skills](../guides/skills.md#the-mickro-factory-skill).
+`~/.claude/skills/mickro-factory` for `claude`, `~/.agents/skills/mickro-factory`, which `codex` and
+`antigravity` share, or `~/.config/opencode/skills/mickro-factory` for `opencode`, replacing an older
+copy; with `--project`, into the same folders of the current directory. Repeat `--harness` for more
+tools. Without it, `install` updates every copy there is, or installs for `claude` when there is none.
+See [Give agents skills](../guides/skills.md#the-mickro-factory-skill).
 
 ## Environment
 
 | Variable | Meaning |
 | --- | --- |
 | `MICKRO_FACTORY_HOME` | Default for `--home`. |
+| `MF_HARNESS` | Which harness runs the agents of a recipe that asks: `claude`, `codex`, `antigravity` or `opencode`. |
 | `PAGER` | Used by `fac review` to view files (default `less`). |

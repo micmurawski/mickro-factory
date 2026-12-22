@@ -16,9 +16,9 @@ From Python: `factory.run(budget_usd=20, budget_tokens=5_000_000)`.
 - **Tokens**: everything the model read, cached or not, plus what it wrote, as the harness reports
   them. For Claude Code this includes subagents' models. Every harness reports tokens, so a token
   budget covers every turn.
-- **Dollars**: Claude Code reports each turn's cost. Codex and Antigravity report only tokens; their
-  turns have a dollar cost when you give the harness a price, in USD per million input and output
-  tokens:
+- **Dollars**: Claude Code and OpenCode report each turn's cost. Codex and Antigravity report only
+  tokens; their turns have a dollar cost when you give the harness a price, in USD per million input
+  and output tokens:
 
 ```python
 from mickro_factory import Antigravity, Codex

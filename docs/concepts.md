@@ -138,8 +138,9 @@ See [Resume and recover](guides/resuming.md) and [Files and directories](referen
 
 A **harness** runs one agent turn: it starts the agent's own CLI, sends the prompt, and returns a
 **reply** with a status, feedback, a summary, and what the turn cost. Built in are `Claude` (Claude
-Code), `Codex` (OpenAI's Codex CLI) and `Antigravity` (Google's `agy`), plus `Scripted` for tests. Any
-object with the `Harness` methods works. See [Harnesses](reference/harnesses.md).
+Code), `Codex` (OpenAI's Codex CLI), `Antigravity` (Google's `agy`) and `OpenCode` (OpenCode's CLI),
+plus `Scripted` for tests. Any object with the `Harness` methods works. See
+[Harnesses](reference/harnesses.md).
 
 ## Sandboxes
 
@@ -151,9 +152,9 @@ credentials. See [Run agents in a sandbox](guides/sandboxes.md).
 ## Cost
 
 Every turn counts **tokens**: everything the model read, cached or not, plus what it wrote. Turns also
-count **dollars** when the price is known: Claude Code reports it, and Codex and Antigravity turns
-have one when given `price=`. A `+`, as in `$0.42+`, means some turns used tokens of an unknown price.
-See [Budget tokens and dollars](guides/budgets.md).
+count **dollars** when the price is known: Claude Code and OpenCode report it, and Codex and
+Antigravity turns have one when given `price=`. A `+`, as in `$0.42+`, means some turns used tokens of
+an unknown price. See [Budget tokens and dollars](guides/budgets.md).
 
 ## In code
 
@@ -165,7 +166,7 @@ See [Budget tokens and dollars](guides/budgets.md).
 | Structured outputs | `JsonFile`, `TaskFile`, `Task`, `MarkdownTasks`, `task_problems` |
 | Validation | `Flow.validate(inputs)`, `FlowError` |
 | A run | `await Flow.run(...)` → `RunResult` |
-| Harnesses | `Claude`, `Codex`, `Antigravity`, `Scripted`; `Harness`, `Turn`, `Reply` |
+| Harnesses | `Claude`, `Codex`, `Antigravity`, `OpenCode`, `Scripted`; `Harness`, `Turn`, `Reply`; `agent` |
 | Sandboxes | `Host`, `Docker`, `Podman`, `Seatbelt`, `Bubblewrap`; `Sandbox`, `SandboxError` |
 | Windows for people | `DefaultTerminal`, `Ghostty`, `NoTerminal`, `Terminal`, `TerminalError` |
 | Prompts | `PromptTemplate` |

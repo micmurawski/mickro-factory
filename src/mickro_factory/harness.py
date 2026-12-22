@@ -6,7 +6,7 @@ import inspect
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
@@ -100,13 +100,25 @@ def answer_schema(turn: Turn) -> dict:
 
 def parse_answer(text: str) -> dict | None:
     """The final answer, if `text` is one."""
-    try:
-        answer = json.loads(text)
-    except (json.JSONDecodeError, TypeError):
-        return None
-    if not isinstance(answer, dict) or not isinstance(answer.get("status"), str):
-        return None
-    return {key: str(answer.get(key) or "") for key in ("status", "feedback", "summary")}
+    for candidate in _answers(text):
+        try:
+            answer = json.loads(candidate)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if isinstance(answer, dict) and isinstance(answer.get("status"), str):
+            return {key: str(answer.get(key) or "") for key in ("status", "feedback", "summary")}
+    return None
+
+
+def _answers(text: str) -> Iterator[str]:
+    """The text itself, the JSON in a code fence, and the JSON object inside the text."""
+    yield text
+    fenced = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
+    if fenced:
+        yield fenced.group(1).strip()
+    start, end = text.find("{"), text.rfind("}")
+    if 0 <= start < end:
+        yield text[start : end + 1]
 
 
 def _conversation_file(turn: Turn, harness: str) -> Path:
@@ -133,7 +145,7 @@ def forget_conversation(turn: Turn, harness: str) -> None:
 def _brief(tool: str, arguments: Any) -> str:
     """A tool call on one line: its most telling argument, or all of them."""
     if isinstance(arguments, dict):
-        for key in ("command", "CommandLine", "file_path", "pattern", "url", "query", "skill", "description"):
+        for key in ("command", "CommandLine", "file_path", "path", "pattern", "url", "query", "skill", "description"):
             if isinstance(arguments.get(key), str):
                 return f"{tool}  {arguments[key]}"
     return f"{tool}  {json.dumps(arguments, ensure_ascii=False)}" if arguments else tool
