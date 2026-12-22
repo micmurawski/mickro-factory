@@ -11,7 +11,10 @@ directories are created readable by you only.
         ├── journal.jsonl       the run's history: what started and ended, conversations, costs
         ├── status.json         the current state, for fac list, watch and top
         ├── activity.jsonl      what every agent and check did, for fac watch and top
-        ├── plans/<each>.json   the tasks each `each` was given
+        ├── plans/
+        │   ├── <each>.json     the tasks each `each` was given
+        │   └── <each>/         live `tasks.md` index and `task-<id>.md` progress files
+        ├── chats/              how fac chat opens each conversation
         ├── launch.json         how fac resume starts the run again (runs started with fac run)
         ├── artifacts/          snapshots of the outputs steps wrote
         ├── reviews/            requests for a person, and their answers
@@ -48,7 +51,9 @@ last line, which is dropped.
 `status.json` is rewritten while the run goes on: the run's id, flow, process id, whether it is active,
 spending and limits, its result, and every step and task with its state, stage, round, time, cost and
 what it waits for. `plans/` holds, once per `each`, the tasks it was given, so `status.json` stays
-small.
+small. `plans/<each>/` shows the same for people: `tasks.md` and a `task-<id>.md` per task, with their
+state, the progress agents reported and their session ids. See
+[progress of each task](../guides/tasks.md#progress-of-each-task).
 
 ## activity.jsonl
 

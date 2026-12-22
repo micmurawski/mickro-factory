@@ -87,6 +87,9 @@ class Antigravity:
             return f"{self.instructions}\n\n{turn.prompt}"
         return turn.prompt
 
+    def conversation(self, turn: Turn) -> str | None:
+        return recall_conversation(turn, _NAME)
+
     def chat_command(self, turn: Turn) -> list[str]:
         conversation = recall_conversation(turn, _NAME)
         return [

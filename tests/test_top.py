@@ -14,8 +14,9 @@ from mickro_factory import Check, Flow, Human, TaskFile, each
 from mickro_factory.activity import ActivityLog, ActivityReader
 from mickro_factory.models import Outcome
 from mickro_factory.progress import Progress
+from mickro_factory.status import Chat
 from mickro_factory.tasks import Task
-from mickro_factory.top import Top, attempts
+from mickro_factory.top import Session, Top, attempts
 
 
 def factory():
@@ -88,7 +89,7 @@ def test_top_lists_tasks_after_what_they_need_and_finds_what_needs_you(tmp_path)
             details = plain(app.details(app.current()))
             assert "Build b." in details and "b works" in details and "needed by: d, c" in details
             assert "fac review --id r1 b" in details
-            assert any("Read src/thing.py" in line.text for line in app.query_one("RichLog").lines)
+            assert "Read src/thing.py" in str(app.query_one("#activity").render())
             await pilot.press("r", "w")
             await pilot.press("k", "r")  # a has stopped, so there is nothing to answer
             await pilot.press("f", "f")  # attention
@@ -159,3 +160,55 @@ def test_top_returns_after_ctrl_c_in_handed_over_command(tmp_path, monkeypatch):
             await pilot.press("q")
 
     asyncio.run(scenario())
+
+
+def test_top_shows_progress_and_copies_from_a_session(tmp_path, monkeypatch):
+    view = running(tmp_path)
+    view.reported("tasks[a]/execute#1", "PROGRESS [x] 1: test_a passes\nPROGRESS: tidying up")
+    view.session("tasks[a]/execute#1", "5e55-10", Chat(cwd=str(tmp_path), command=["true"]))
+    view.session("tasks[b]/execute#1", "5e55-11", Chat(cwd=str(tmp_path), command=["true"]))
+    log = ActivityLog(tmp_path / "activity.jsonl")
+    log.add("a", "execute", "tasks[a]/execute#2", "result", "first line\nsecond line\nthird line")
+    copied, handed = [], []
+    monkeypatch.setattr("mickro_factory.top.to_clipboard", copied.append)
+    app = Top(tmp_path, tmp_path.parent)
+    app.hand_over = handed.append
+
+    async def scenario():
+        async with app.run_test(size=(120, 50)) as pilot:
+            await pilot.press("j", "j")
+            details = plain(app.details(app.current()))
+            assert "☑ a works" in details and "tidying up" in details and "session execute: 5e55-10" in details
+
+            await pilot.press("y")  # nothing is selected: the whole session
+            assert "Build a." in copied[0] and "second line\nthird line" in copied[0] and "All good" in copied[0]
+
+            await pilot.press("o", "escape", "enter", "f", "n")  # the last two belong to the list
+            await pilot.pause()
+            assert isinstance(app.screen, Session) and app.wanted == "all" and app.selected == "tasks/a"
+            result = next(w for w in app.screen.query("#session Static") if "second line" in str(w.render()))
+            await pilot.mouse_down(result, offset=(0, 1))
+            await pilot.hover(result, offset=(10, 2))
+            await pilot.mouse_up(result, offset=(10, 2))
+            log.add("a", "execute", "tasks[a]/execute#2", "text", "more to say")
+            app.poll()  # The selection survives what the agent does meanwhile.
+            await pilot.pause()
+            assert any("more to say" in str(w.render()) for w in app.screen.query("#session Static"))
+            await pilot.press("y")
+            assert copied[1].startswith("second line\nthird") and "first" not in copied[1]
+            await pilot.press("ctrl+c")
+            assert copied[2] == copied[1]
+            await pilot.press("c", "escape")
+            assert not isinstance(app.screen, Session)
+            await pilot.press("j", "c")  # b still runs, so nobody else may write in its conversation
+
+            await pilot.mouse_down("#details", offset=(0, 1))
+            await pilot.hover("#details", offset=(6, 1))
+            await pilot.mouse_up("#details", offset=(6, 1))
+            app.poll()
+            await pilot.press("y")
+            assert copied[3].startswith("Build")
+
+    asyncio.run(scenario())
+    log.close()
+    assert [command[-1] for command in handed] == ["a/execute"] and "chat" in handed[0]

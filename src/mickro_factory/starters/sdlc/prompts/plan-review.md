@@ -1,4 +1,4 @@
-Analyse tasks.md against SPEC.md. Do not edit any file.
+Analyse the planned tasks (tasks/tasks.md and tasks/task-*.md) against SPEC.md. Do not edit any file.
 
 Ask for changes, quoting the task ids, when:
 - a requirement or user story has no task, or a task does something the spec does not ask for;

@@ -9,7 +9,7 @@ from rich.console import Console
 from mickro_factory import Check, Flow, Human, Reply, TaskFile, each
 from mickro_factory.models import Outcome
 from mickro_factory.progress import Progress, clock, headline
-from mickro_factory.status import load, plans
+from mickro_factory.status import Chat, load, plans
 from mickro_factory.tasks import Task
 
 
@@ -234,3 +234,65 @@ def test_money_shows_dollars_and_tokens():
         "tokens_in": 9,
         "tokens_out": 3,
     }
+
+
+def test_progress_renders_live_task_markdown_in_run_directory(tmp_path):
+    view = Progress(factory(), "r1", console=console(), directory=tmp_path)
+    unit = view.flow.units["tasks"]
+    items = [
+        Task(id="b", title="Second", goal="Do b.", acceptance=["b works"], depends_on=["a"]),
+        Task(id="a", title="First", goal="Do a.", acceptance=["a works"]),
+    ]
+    view.begin("tasks", unit)
+    view.schedule("tasks", items, unit.body, 2)
+    folder = tmp_path / "plans/tasks"
+    index = (folder / "tasks.md").read_text()
+    assert index.index("**○ a**") < index.index("**○ b**")
+    assert "## Progress" in (folder / "task-a.md").read_text()
+    assert "**State:** waiting" in (folder / "task-a.md").read_text()
+
+    view.task_started("tasks[a]")
+    view.round("tasks[a]/execute", 1, 3)
+    view.end("tasks[a]", Outcome(status="done"))
+    assert "**State:** done" in (folder / "task-a.md").read_text()
+    assert "**✓ a**" in (folder / "tasks.md").read_text()
+
+    view.task_held("tasks[b]", ["a"])
+    assert "**State:** blocked" in (folder / "task-b.md").read_text()
+    assert "**Detail:** blocked by a" in (folder / "task-b.md").read_text()
+
+
+def reporting(tmp_path, **options):
+    view = Progress(factory(), "r1", console=console(), directory=tmp_path / "home/runs/r1", **options)
+    unit = view.flow.units["tasks"]
+    view.begin("tasks", unit)
+    view.schedule("tasks", [Task(id="a", goal="Do a.", acceptance=["it parses", "it prints"])], unit.body, 2)
+    view.task_started("tasks[a]")
+    return view, tmp_path / "home/runs/r1/plans/tasks/task-a.md"
+
+
+def test_what_agents_report_and_their_sessions_are_in_the_task_file(tmp_path):
+    (tmp_path / "home/runs/r1").mkdir(parents=True)
+    view, file = reporting(tmp_path)
+    assert view.criteria("tasks[a]/execute") == ["it parses", "it prints"] and view.criteria("plan") == []
+    view.reported("tasks[a]/execute", "Hello.\nPROGRESS: parser done, printer next\nSome PROGRESS: is not a report")
+    view.reported(
+        "tasks[a]/execute", "- **PROGRESS [x] 1:** test_parse passes\nPROGRESS [x] 2: yes\nPROGRESS [x] 9: no"
+    )
+    view.reported("tasks[a]/execute", "`PROGRESS [ ] 2: broke it again`")
+    view.session("tasks[a]/execute", "5e55-10", Chat(cwd="/w", command=["claude", "TOKEN"]))
+    text = file.read_text()
+    assert "- [x] it parses\n- [ ] it prints" in text
+    assert "execute: parser done, printer next" in text and "met: it parses (test_parse passes)" in text
+    assert "not met: it prints (broke it again)" in text and "is not a report" not in text
+    assert f"`5e55-10`, open with `fac --home {tmp_path / 'home'} chat --id r1 a/execute`" in text
+    assert "1/2 met" in (file.parent / "tasks.md").read_text()
+    assert "TOKEN" not in text + (tmp_path / "home/runs/r1/status.json").read_text()
+
+    # A resumed run keeps them; a task that is only replayed keeps its figures too.
+    view.cost("tasks[a]/execute", 0.5)
+    view.end("tasks[a]", Outcome(status="done"))
+    again, file = reporting(tmp_path)
+    assert "- [x] it parses" in file.read_text() and "5e55-10" in file.read_text()
+    again.end("tasks[a]", Outcome(status="done"))
+    assert "**Cost:** $0.50" in file.read_text() and "- [x] it parses" in file.read_text()

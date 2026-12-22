@@ -1,5 +1,6 @@
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 from conftest import Person, step
@@ -292,6 +293,72 @@ def test_markdown_tasks_edited_during_review_are_read_again(go):
     assert order == ["parser", "cli", "docs"]
 
 
+def test_task_directory_generates_topological_index_and_runs_tasks(go, tmp_path):
+    def bad_dir(turn):
+        folder = turn.cwd / "tasks"
+        folder.mkdir(exist_ok=True)
+        (folder / "notes.md").write_text("oops")
+        (folder / "task-a.md").write_text("# Broken\nGoal\n")
+        return "done"
+
+    def good_dir(turn):
+        folder = turn.cwd / "tasks"
+        (folder / "notes.md").unlink()
+        (folder / "task-a.md").unlink()
+        (folder / "task-cli.md").write_text(
+            "# Add the CLI\n\nBuild the command line.\n\n**Acceptance:**\n- --help works\n\n**Depends on:** parser\n"
+        )
+        (folder / "task-parser.md").write_text(
+            "# Parse config\n\nParse the config file.\n\n**Acceptance:**\n- tests pass\n\n**Depends on:** none\n"
+        )
+        return "done"
+
+    plan, p = step("plan", bad_dir, good_dir, outputs={"tasks": TaskFile("tasks/")})
+    review, rp = step("review", inputs=["tasks"])
+    order = []
+    body, _ = step("body", lambda t: order.append(t.inputs["task"]) or "done", inputs=["task"])
+    result = go(Flow(plan >> review >> each(body, over="tasks", isolation="shared")))
+    assert result.status == "done"
+    assert "task-<id>.md" in p.turns[0].prompt
+    assert "unexpected entry" in p.turns[1].prompt and "missing **Acceptance:**" in p.turns[1].prompt
+    assert "tasks.md and the task-*.md files" in rp.turns[0].prompt
+    assert [t["id"] for t in order] == ["parser", "cli"]
+    assert order[0]["title"] == "Parse config" and order[1]["title"] == "Add the CLI"
+
+    index = (result.artifacts["tasks"].path and (Path(result.artifacts["tasks"].path) / "tasks.md")).read_text()
+    assert index.index("**parser**") < index.index("**cli**")
+    assert "## Depends on" in index and "`cli`: `parser`" in index
+
+
+def test_task_directory_edited_during_review_regenerates_index(go):
+    from mickro_factory.cli import _review_files
+
+    def write_dir(turn):
+        folder = turn.cwd / "tasks"
+        folder.mkdir(exist_ok=True)
+        (folder / "task-cli.md").write_text("# Add CLI\nCLI.\n**Acceptance:**\n- ok\n**Depends on:** parser\n")
+        (folder / "task-parser.md").write_text("# Parse\nParse.\n**Acceptance:**\n- ok\n")
+        return "done"
+
+    plan, _ = step("plan", write_dir, outputs={"tasks": TaskFile("tasks")})
+    order = []
+    body, _ = step("body", lambda t: order.append(t.inputs["task"]["id"]) or "done", inputs=["task"])
+
+    def answer(request):
+        expanded = _review_files(request.files)
+        assert [Path(p).name for p in expanded] == ["tasks.md", "task-cli.md", "task-parser.md"]
+        (Path(request.files["tasks"]) / "task-docs.md").write_text(
+            "# Docs\nWrite README.\n**Acceptance:**\n- exists\n**Depends on:** cli\n"
+        )
+        return "done", ""
+
+    flow = Flow(plan * Human("ok") >> each(body, over="tasks", isolation="shared"))
+    result = go(flow, terminal=Person(answer))
+    assert result.status == "done" and order == ["parser", "cli", "docs"]
+    index = (Path(result.artifacts["tasks"].path) / "tasks.md").read_text()
+    assert "**docs** — Docs" in index and index.index("**cli**") < index.index("**docs**")
+
+
 def test_dependents_of_failed_work_are_blocked_and_resume_continues(go):
     order = []
 
@@ -449,3 +516,52 @@ def test_a_retried_step_is_not_an_interrupted_one(tmp_path):
     assert journal.replay("tasks", "c") is None and not journal.interrupted("tasks", "c")
     assert journal.moved_on() == [] and journal.interrupted("help", "o")
     journal.close()
+
+
+TASK_A = "# A\nDo a.\n**Acceptance:**\n- ok\n"
+
+
+def test_agents_are_told_how_to_report_progress_and_reviewers_are_not(go):
+    def work(turn):
+        turn.report("text", "PROGRESS [x] 1: saw it")
+        return "done"
+
+    def critic(turn):
+        turn.report("text", "PROGRESS [ ] 1: quoting the agent")
+        return "done"
+
+    body, worker = step("body", work, inputs=["task"])
+    review, reviewer = step("review", critic, inputs=["task"])
+    tasks = [{"id": "a", "goal": "g", "acceptance": ["it works"]}]
+    # Inside a nested flow the task files must be written too, and resuming must cope with it.
+    inner = Flow(each(body * review, over="tasks", isolation="shared"), name="inner")
+    last, _ = step("last", "failed", "done")
+    flow = Flow(inner >> last)
+    result = go(flow, {"tasks": tasks})
+    assert "PROGRESS [x] <number>" in worker.turns[0].prompt and "1. it works" in worker.turns[0].prompt
+    assert "PROGRESS" not in reviewer.turns[0].prompt
+    text = next((result.directory / "plans").glob("*/task-a.md")).read_text()
+    assert "- [x] it works" in text and "met: it works (saw it)" in text
+    assert f"- body: `{worker.turns[0].session_id}`" in text and "- review: `" in text
+    assert go(flow, {"tasks": tasks}).status == "done"
+    assert load(result.directory).agents[0].tasks[0].met == [1]
+
+
+def test_task_files_of_an_earlier_run_do_not_join_the_new_plan(go, tmp_path):
+    def write(name):
+        def plan(turn):
+            (turn.cwd / "tasks").mkdir(exist_ok=True)
+            (turn.cwd / f"tasks/task-{name}.md").write_text(TASK_A)
+            return "done"
+
+        return plan
+
+    def ids(*replies, run_id):
+        plan, _ = step("plan", *replies, outputs={"tasks": TaskFile("tasks")})
+        review, _ = step("review", "revise", "done")
+        return [task["id"] for task in go(Flow(plan * review), run_id=run_id).artifacts["tasks"].load()]
+
+    assert ids(write("a"), write("b"), run_id="r1") == ["a", "b"]  # a revision adds to its own plan
+    assert ids(write("c"), "done", run_id="r2") == ["c"]
+    (tmp_path / "work/tasks/tasks.md").write_text("# Mine")
+    assert ids(write("d"), "done", run_id="r3") == ["c", "d"]  # without our index, these are not ours to delete

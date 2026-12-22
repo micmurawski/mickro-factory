@@ -452,6 +452,7 @@ fac list agents --id shop                      # every agent of a run
 fac watch --id shop code                       # follow one agent live
 fac watch --id shop --all                      # a terminal tab for every agent
 fac top --id shop                              # browse tasks, their progress and activity
+fac chat --id shop code                        # open an agent's conversation yourself
 fac inbox                                      # what's waiting for you
 fac review --id shop                           # answer it
 fac resume                                     # continue a run that stopped
@@ -464,9 +465,10 @@ where the price is known, and tokens (everything the model read, cached or not, 
 tasks they need, with what they still wait for.
 
 `fac top` is an interactive viewer for a running or finished run: pick a task to see its goal,
-acceptance criteria, dependencies, every round of each stage, and what its agent is doing. Press `n`
-for the next task that needs you, `f` to filter, `w` to follow an agent, `r` to answer a review, and
-`q` to quit. It needs one extra package: `pip install 'mickro-factory[tui]'`.
+acceptance criteria, the progress its agent reported, dependencies, every round of each stage, its
+session ids, and what its agent is doing. Press Enter to read the whole session, `y` to copy it or the
+text you selected with the mouse, `n` for the next task that needs you, `f` to filter, `w` to follow an
+agent, `c` to open its conversation, `r` to answer a review, and `q` to quit. It needs one extra package: `pip install 'mickro-factory[tui]'`.
 
 From Python:
 

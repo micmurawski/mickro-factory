@@ -67,6 +67,9 @@ class Harness(Protocol):
         """Begin an interactive step for a person."""
         ...
 
+    # Optional, for tools that choose their own ids:
+    # def conversation(self, turn: Turn) -> str | None: the tool's id of this conversation, once it is known.
+
 
 # Claude Code already retries these itself for a while before it gives up.
 _TRANSIENT_STATUS = {408, 409, 429, 500, 502, 503, 504, 529}

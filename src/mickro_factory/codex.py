@@ -105,6 +105,9 @@ class Codex:
             args += ["--model", self.model]
         return [*args, *self.extra_args]
 
+    def conversation(self, turn: Turn) -> str | None:
+        return recall_conversation(turn, _NAME)
+
     def chat_command(self, turn: Turn) -> list[str]:
         conversation = recall_conversation(turn, _NAME)
         return [self.executable, "resume", *self._options(turn, unattended=False), conversation or "--last"]

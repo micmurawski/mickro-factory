@@ -13,7 +13,7 @@ project's root. It calls Claude many times, so keep a budget.
 | --- | --- | --- | --- |
 | interview | an agent asks you questions in rounds | answer | `REQUIREMENTS.md` |
 | spec | written, then read by a fresh reviewer | approve | `SPEC.md` |
-| plan | split into tasks, checked by an analyst | approve | `tasks.md` |
+| plan | split into tasks, checked by an analyst | approve | `tasks/` (`tasks.md`, `task-*.md`) |
 | tasks | each task coded test first, checked, reviewed and merged, in its own worktree | help if one fails | code |
 | harden | the whole change: checks and a review | | |
 | pull request | description and changelog | approve | `PR.md`, `CHANGELOG.md` |

@@ -17,6 +17,7 @@ fac [--home DIR] [--version] COMMAND      (also installed as: mickro-factory)
 | `list runs` | Every run: id, flow, state, start time and cost. |
 | `list agents [--id ID]` | Every step and task of a run: state, stage, round, time and cost. |
 | `watch [AGENT] [--id ID] [--all]` | Follow an agent live, or look back at what it did. |
+| `chat AGENT[/STAGE] [--id ID]` | Open an agent's conversation, to look into it or continue it by hand. |
 | `top [--id ID]` | See every task of a run and what it is doing, live or afterwards. Needs the `tui` extra. |
 | `inbox` | List what is waiting for you, as `fac review` commands. |
 | `review [AGENT] [--id ID]` | Answer a request: the oldest one, of all runs unless `--id` is given. |
@@ -119,6 +120,16 @@ fac watch [AGENT] [--id ID] [--all]
 `AGENT` is a name from `fac list agents`, or `AGENT/STAGE` for one stage of it. Without it, `fac watch`
 asks which. It prints the agent's recorded activity, then follows it until it ends. `--all` opens a
 terminal tab for each agent as it starts, until the run ends or Ctrl-C; it needs Ghostty on macOS.
+
+## fac chat
+
+```text
+fac chat AGENT[/STAGE] [--id ID]
+```
+
+Opens an agent's conversation in its own tool, directory and sandbox: the latest one, or that of
+`STAGE`. Fails while the agent is working. See
+[resuming](../guides/resuming.md#open-an-agents-conversation).
 
 ## fac top
 

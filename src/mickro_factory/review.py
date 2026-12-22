@@ -16,14 +16,11 @@ from pydantic import BaseModel, Field
 
 from .models import slug
 from .progress import Progress
+from .status import default_home
 from .terminal import Terminal, TerminalError
 
 POLL_SECONDS = 0.25
 STARTUP_GRACE = 20.0  # How long a new window may take to report that it is open.
-
-
-def default_home() -> Path:
-    return Path(os.environ.get("MICKRO_FACTORY_HOME", "~/.mickro-factory")).expanduser()
 
 
 class Request(BaseModel):

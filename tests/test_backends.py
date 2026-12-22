@@ -255,7 +255,7 @@ def test_seatbelt_contains_an_agent(go, repo, tmp_path):
     hidden.mkdir()
     (hidden / "secret").write_text("private")
     env = tmp_path / "env"
-    env.write_text("TOKEN=abc\n")
+    env.write_text("TOKEN=top-secret\n")
     harness = agent_script(
         repo,
         f"""
@@ -276,10 +276,11 @@ echo turn >> $HOME/turns
     result = go(Flow((work * tests).limit(2)), workspace=repo, isolate=True, sandbox=box)
     assert result.status == "exhausted" and "\ntoken=[] turns=[]" in result.feedback, result.feedback
     report = (result.workspace / "report").read_text()
-    assert "turns=2 token=abc" in report and "secret=\n" in report
+    assert "turns=2 token=top-secret" in report and "secret=\n" in report
     assert "writable" not in report and "allowed" not in report and "status=?? report" in report
     assert not (hidden / "planted").exists()
-    assert "abc" not in (result.directory / "journal.jsonl").read_text()
+    for file in ("journal.jsonl", "status.json"):
+        assert "top-secret" not in (result.directory / file).read_text()
 
 
 @seatbelt

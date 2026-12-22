@@ -88,8 +88,8 @@ await Flow.run(inputs=None, *, workspace=".", run_id=None, isolate=True, budget_
 | `Outcome` | `status`, `feedback=""`, `summary=""`, `artifacts={}`, `session=None`, `id=""` |
 | `Artifact` | `kind` (`"value"`, `"file"` or `"json"`), `value`, `path` (the snapshot), `source` (the file in the workspace); `load()` returns the value, the file's text, or its parsed JSON |
 | `JsonFile` | `JsonFile(path, type=Any, check=None, parse=None, format=None)`; `read(text) -> (data, problems)`, `problems(text)`, `describe()` |
-| `TaskFile` | `TaskFile(path, model=Task) -> JsonFile`; Markdown when `path` ends in `.md` |
-| `Task` | `id`, `goal`, `acceptance`, `depends_on=[]`; a pydantic model that forbids unknown fields; subclass to add fields |
+| `TaskFile` | `TaskFile(path, model=Task) -> JsonFile \| TaskDirectory`; Markdown when `path` ends in `.md`, directory of `task-<id>.md` + generated `tasks.md` when `path` has no `.json` or `.md` extension |
+| `Task` | `id`, `title=""`, `goal`, `acceptance`, `depends_on=[]`; a pydantic model that forbids unknown fields; subclass to add fields |
 | `MarkdownTasks` | `MarkdownTasks(model=Task)`; calling it with text returns the tasks as dicts, or raises `ValueError` with one problem per line; `describe()` is the format told to the planner |
 | `task_problems` | `task_problems(tasks) -> list[str]`: empty list, duplicate ids, unknown dependencies, cycles |
 | `PromptTemplate` | `PromptTemplate(text)`; `fill(**values) -> str`, `names` |

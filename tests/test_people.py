@@ -216,3 +216,16 @@ def test_claude_command_and_reply(tmp_path):
     )
     reply = asyncio.run(claude.run(turn))
     assert (reply.status, reply.cost_usd) == ("failed", 1)
+
+
+def test_an_interactive_step_can_finish_a_task_directory(tmp_path):
+    from mickro_factory.cli import _finished
+
+    folder = tmp_path / "tasks"
+    options = {"kind": "interactive", "workspace": str(tmp_path), "files": {"tasks": str(folder)}}
+    ticket = Ticket.create(tmp_path / "reviews", Request(run_id="r", path="plan", cause="c", **options))
+    assert not _finished(ticket)
+    folder.mkdir()
+    assert not _finished(ticket)
+    (folder / "task-a.md").write_text("# A")
+    assert _finished(ticket)

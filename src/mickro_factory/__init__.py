@@ -7,7 +7,7 @@ from .harness import Claude, Harness, Reply, Scripted, Turn
 from .models import Artifact, Outcome
 from .prompts import Prompts, PromptTemplate
 from .sandbox import Bubblewrap, Docker, Host, Podman, Sandbox, SandboxError, Seatbelt
-from .steps import Check, CheckInputs, Human, JsonFile, Merge, Pass, Step, TaskFile
+from .steps import Check, CheckInputs, Human, JsonFile, Merge, Pass, Step, TaskDirectory, TaskFile
 from .tasks import MarkdownTasks, Task, task_problems
 from .terminal import DefaultTerminal, Ghostty, NoTerminal, Terminal, TerminalError
 
@@ -46,6 +46,7 @@ __all__ = [
     "Seatbelt",
     "Step",
     "Task",
+    "TaskDirectory",
     "TaskFile",
     "Terminal",
     "TerminalError",

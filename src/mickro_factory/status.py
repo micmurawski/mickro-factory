@@ -13,8 +13,54 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ValidationError
 
+from .models import slug
+
 FILE = "status.json"
 PLANS = "plans"  # one file per each(), with the tasks it was given
+
+
+def default_home() -> Path:
+    return Path(os.environ.get("MICKRO_FACTORY_HOME", "~/.mickro-factory")).expanduser()
+
+
+class Conversation(BaseModel):
+    """An agent's conversation, for a person who wants to look into it or continue it by hand."""
+
+    stage: str
+    id: str  # as the agent's own tool knows it
+    open: str = ""  # the command that opens it, if it can be opened
+
+
+class Chat(BaseModel):
+    """How to open a conversation. Kept apart from the status, since a sandbox's settings can hold secrets."""
+
+    cwd: str
+    command: list[str]
+    stop: list[str] | None = None  # ends a chat whose window was closed
+
+    @staticmethod
+    def _file(directory: Path, agent: str, stage: str) -> Path:
+        return directory / "chats" / f"{slug(f'{agent}/{stage}')}.json"
+
+    def save(self, directory: Path, agent: str, stage: str) -> None:
+        file = self._file(directory, agent, stage)
+        file.parent.mkdir(exist_ok=True, mode=0o700)
+        _write(file, self.model_dump_json())
+
+    @classmethod
+    def load(cls, directory: Path, agent: str, stage: str) -> Chat | None:
+        try:
+            return cls.model_validate_json(cls._file(directory, agent, stage).read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValidationError):
+            return None
+
+
+class Note(BaseModel):
+    """Progress that an agent reported."""
+
+    time: float
+    stage: str
+    text: str
 
 
 class AgentStatus(BaseModel):
@@ -39,6 +85,9 @@ class AgentStatus(BaseModel):
     began: float | None = None  # wall clock, when it first started
     ended: float | None = None  # wall clock, when it stopped
     concurrency: int = 0  # how many of its tasks may run at once
+    met: list[int] = []  # acceptance criteria its agent says are met, counted from 1
+    notes: list[Note] = []  # the latest progress its agent reported
+    sessions: list[Conversation] = []  # the latest conversation of each stage
     tasks: list[AgentStatus] = []
 
     def walk(self, depth: int = 0) -> Iterator[tuple[int, AgentStatus]]:
@@ -86,6 +135,10 @@ class RunStatus(BaseModel):
         _write(directory / FILE, self.model_dump_json())
 
 
+def plan_slug(path: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]+", "-", path).strip("-") or "each"
+
+
 class Plan(BaseModel):
     """The tasks an each() was given; written once, so status.json stays small."""
 
@@ -95,9 +148,9 @@ class Plan(BaseModel):
     tasks: list[dict] = []
 
     def save(self, directory: Path) -> None:
-        folder, name = directory / PLANS, re.sub(r"[^A-Za-z0-9_-]+", "-", self.path).strip("-") or "each"
+        folder = directory / PLANS
         folder.mkdir(exist_ok=True)
-        _write(folder / f"{name}.json", self.model_dump_json())
+        _write(folder / f"{plan_slug(self.path)}.json", self.model_dump_json())
 
 
 def plans(directory: Path) -> list[Plan]:

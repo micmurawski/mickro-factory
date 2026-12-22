@@ -25,6 +25,7 @@ factory = Flow(Plan >> each(Build * Merge(verify="pytest -q"), over="tasks", con
 | Field | Type | Rule |
 | --- | --- | --- |
 | `id` | text | Lowercase letters, digits and dashes, starting with a letter or digit; unique. |
+| `title` | text | Optional short title (used in `tasks.md` summaries). |
 | `goal` | text | Not empty. |
 | `acceptance` | list of text | At least one item. |
 | `depends_on` | list of ids | Optional. Every id must exist, and there must be no cycle. |
@@ -68,9 +69,51 @@ Add the command line.
 **Depends on:** parser
 ```
 
-Each `##` heading is a task id, the text under it that is not a field is the goal, and the bold labels
-are the other fields. A list field takes bullets or comma-separated text; `none`, `-` or `n/a` is an
-empty list. Headings inside code fences are ignored. The planner is told this format in its prompt.
+Each `##` heading is a task id (optionally `## <id>: <title>`), the text under it that is not a
+field is the goal, and the bold labels are the other fields. A list field takes bullets or
+comma-separated text; `none`, `-` or `n/a` is an empty list. Headings inside code fences are ignored.
+The planner is told this format in its prompt.
+
+A path without `.json` or `.md` (`TaskFile("tasks")` or `TaskFile("tasks/")`) is a **task directory**:
+
+```text
+tasks/
+├── tasks.md         generated index: titles, ids, links, and Depends on (topologically sorted)
+├── task-parser.md   full details for task `parser`
+└── task-cli.md      full details for task `cli`
+```
+
+The planner writes one `task-<id>.md` file per task (starting with `# <short title>`, then the
+goal and bold fields). Once all files pass validation, mickro-factory topologically sorts the graph
+and generates `tasks/tasks.md` automatically. Every task file in the folder is part of the plan, so a
+planner that revises it deletes the files of tasks it drops. When a new run plans into a folder that
+an earlier run generated, the old task files are removed first; a folder without a generated
+`tasks.md` is left alone.
+
+## Progress of each task
+
+While tasks run, `plans/<each>/` in the [run directory](../reference/files.md) holds a live copy of
+`tasks.md` and of every `task-<id>.md`, in whatever format the plan was written. They add each task's
+state, stage, round, time and cost, and:
+
+- **What the agent reports.** An agent that works on a task (a `Step` inside `each` with
+  `inputs=["task"]` that is neither a reviewer nor interactive) is asked to say how far it is, on
+  lines of their own:
+
+  ```text
+  PROGRESS: the parser is done, error messages are next
+  PROGRESS [x] 2: test_empty_file passes
+  PROGRESS [ ] 2: broken by the last change
+  ```
+
+  The factory ticks the acceptance criteria and adds the notes to the file. These are the agent's
+  claims: they decide nothing. Checks, reviewers and people do.
+- **Its sessions.** The id of the latest conversation of each stage, and the `fac chat` command that
+  [opens it](resuming.md#open-an-agents-conversation).
+
+Agents never write these files themselves, and nothing is written to the plan in your repository: each
+task works on its own branch, so progress kept there would conflict in every merge and end up in the
+pull request. [`fac top`](watching.md#browse-a-run-fac-top) shows the same progress per task.
 
 ## Your own task fields
 
