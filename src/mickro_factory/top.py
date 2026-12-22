@@ -6,33 +6,38 @@ affect the run; `fac watch` and `fac review` take over the terminal when asked.
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
 import time
 from collections.abc import Iterable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
 
-from rich.console import Group
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.widgets import DataTable, Footer, RichLog, Static
+from textual.screen import Screen
+from textual.widgets import DataTable, Footer, Static
 
 from .activity import ActivityReader, Entry
 from .progress import FINISHED, HELD, ICONS, RUNNING, STOPPED, WAITING, clean, clock, limits, money
 from .status import PLANS, AgentStatus, RunStatus, dependents, depths, load, plans
-from .watch import MARKS, visible, word
+from .watch import MARKS, STYLES, visible, word
 
 POLL_SECONDS = 0.5
+NOTES = 6  # reported progress shown in the details
 FILTERS = ("all", "active", "attention", "done")
 ASKING = ("◆", "bold yellow")
 COLUMNS = ("", "task", "stages", "round", "time", "cost", "now")
-HISTORY = 500  # activity lines kept in the panel
+HISTORY = 300  # activity entries shown; copying takes all of them
+CLIPBOARDS = (["pbcopy"], ["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "-ib"])
 
 
 @dataclass(frozen=True)
@@ -129,6 +134,80 @@ def pipeline(agent: AgentStatus) -> Text:
     return text
 
 
+def brief(entry: Entry) -> Text:
+    """An entry on one line."""
+    text = visible(entry.text).strip().splitlines()
+    mark = {"start": "┌", "end": "└"}.get(entry.kind, MARKS.get(entry.kind, " "))
+    return Text.assemble((f"{mark} ", "cyan"), (f"{clean(entry.stage):<8} ", "dim"), clean(text[0]) if text else "")
+
+
+def full(entry: Entry) -> Text:
+    """All of an entry, as it is read in a session and copied from it."""
+    said, at = visible(entry.text).strip(), time.strftime("%H:%M:%S", time.localtime(entry.time))
+    if entry.kind == "start":
+        number = re.search(r"#(\d+)$", entry.path)
+        title = clean(entry.stage) + (f"  round {number[1]}" if number else "")
+        return Text(f"\n── {title}  {at} ──", "bold")
+    if entry.kind == "end":
+        done = said.splitlines()[:1] == ["done"]
+        return Text(f"{'✓' if done else '✗'} {said}", "green" if done else "red")
+    return Text(f"{MARKS[entry.kind]} {said}", STYLES[entry.kind])
+
+
+def to_clipboard(text: str) -> None:
+    """With this machine's own tool: some terminals ignore the escape sequence that Textual sends."""
+    if os.environ.get("SSH_CONNECTION"):
+        return  # The tool would fill the clipboard of the wrong machine.
+    for command in CLIPBOARDS:
+        if shutil.which(command[0]):
+            with suppress(OSError, subprocess.SubprocessError):
+                quiet = subprocess.DEVNULL  # xclip stays behind to serve the text, so don't wait for its output
+                subprocess.run(command, input=text.encode(), stdout=quiet, stderr=quiet, timeout=2, check=True)
+                return
+
+
+class Session(Screen):
+    """Everything one agent did, in full. Drag to select across entries."""
+
+    CSS = """
+    #title { padding: 0 1; max-height: 40%; height: auto; border-bottom: solid $panel-lighten-2; }
+    #session { height: 1fr; padding: 0 1; }
+    #session Static { height: auto; }
+    """
+    BINDINGS: ClassVar = [Binding("escape,enter", "app.pop_screen", "back")]
+
+    def __init__(self, key: str):
+        super().__init__()
+        self.key = key
+
+    def compose(self) -> ComposeResult:
+        with VerticalScroll(id="title"):
+            yield Static(id="about-session")
+        yield VerticalScroll(id="session")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        line = self.app.find(self.key)
+        self.show(self.app.activity(line.agent.name) if line else [])
+        self.query_one("#session").focus()
+
+    def show(self, new: Sequence[Entry]) -> None:
+        if (line := self.app.find(self.key)) is None:
+            return
+        self.query_one("#about-session", Static).update(self.app.details(line))
+        log = self.query_one("#session", VerticalScroll)
+        entries = [entry for entry in new if entry.agent == line.agent.name][-HISTORY:]
+        if not entries:
+            return
+        following = log.max_scroll_y - log.scroll_y <= 1  # Someone reading further up is not moved.
+        log.mount(*(Static(full(entry)) for entry in entries))
+        if len(old := log.query(Static)) > HISTORY and following and not self.selections:
+            for widget in list(old)[:-HISTORY]:
+                widget.remove()
+        if following and not self.selections:
+            log.scroll_end(animate=False)
+
+
 class Top(App):
     """Read-only: polls the run's files and never writes to its directory."""
 
@@ -139,15 +218,18 @@ class Top(App):
     #rows { width: 3fr; }
     #side { width: 2fr; border-left: solid $panel-lighten-2; }
     #about { height: auto; max-height: 50%; padding: 0 1; }
-    #log { height: 1fr; padding: 0 1; }
+    #log { height: 1fr; padding: 0 1; border-top: solid $panel-lighten-2; }
     """
     BINDINGS: ClassVar = [
         Binding("j", "move(1)", "down", show=False),
         Binding("k", "move(-1)", "up", show=False),
+        Binding("o", "open", "open"),
         Binding("n", "next", "next to look at"),
         Binding("f", "filter", "filter"),
         Binding("w", "watch", "watch"),
         Binding("r", "review", "review"),
+        Binding("c", "chat", "chat"),
+        Binding("y", "copy", "copy"),
         Binding("q", "quit", "quit"),
     ]
 
@@ -170,7 +252,8 @@ class Top(App):
             with Vertical(id="side"):
                 with VerticalScroll(id="about"):
                     yield Static(id="details")
-                yield RichLog(id="log", wrap=True, markup=False, max_lines=HISTORY)
+                with VerticalScroll(id="log"):
+                    yield Static(id="activity")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -212,8 +295,11 @@ class Top(App):
     # Drawing
 
     def redraw(self, new: Sequence[Entry] = ()) -> None:
-        self.query_one("#head", Static).update(self.header())
-        table, shown = self.query_one(DataTable), self.lines()
+        if isinstance(self.screen, Session):
+            self.screen.show(new)
+        main = self.screen_stack[0]
+        main.query_one("#head", Static).update(self.header())
+        table, shown = main.query_one(DataTable), self.lines()
         keys = [line.key for line in shown]
         if [str(key.value) for key in table.rows] != keys:
             selected = self.selected
@@ -283,36 +369,51 @@ class Top(App):
         if agent.state == RUNNING and not agent.tasks:
             last = next((entry for entry in reversed(self.entries) if entry.agent == agent.name), None)
             said = last.text.strip().splitlines()[0] if last and last.kind != "start" and last.text.strip() else ""
-            return Text(clean(said or agent.stage), "dim")
+            wanted = self.plans.get(agent.name, {}).get("acceptance", []) if line.depth else []
+            met = f"{len(agent.met)}/{len(wanted)} met · " if agent.met else ""
+            return Text(met + clean(said or agent.stage), "dim")
         return Text(clean(agent.detail), "dim")
 
     def show(self, new: Sequence[Entry] = ()) -> None:
         """The selected row's details, and its activity in the panel below them."""
-        line, log = self.current(), self.query_one(RichLog)
-        if line is None:
-            self.query_one("#details", Static).update("")
-            log.clear()
-            self._shown = None
-            return
-        self.query_one("#details", Static).update(self.details(line))
-        name = line.agent.name
-        if self._shown != name:
-            self._shown, new = name, self.entries
-            log.clear()
-        for entry in [entry for entry in new if entry.agent == name][-HISTORY:]:
-            text = visible(entry.text).strip().splitlines()
-            mark = {"start": "┌", "end": "└"}.get(entry.kind, MARKS.get(entry.kind, " "))
-            said = clean(text[0]) if text else ""
-            log.write(Text.assemble((f"{mark} ", "cyan"), (f"{clean(entry.stage):<8} ", "dim"), said))
+        line, main = self.current(), self.screen_stack[0]
+        details, activity = main.query_one("#details", Static), main.query_one("#activity", Static)
+        name = line.agent.name if line else None
+        switched, self._shown = self._shown != name, name
+        if switched:
+            main.clear_selection()
+        details.update(self.details(line) if line else "")
+        if switched or any(entry.agent == name for entry in new):
+            log = main.query_one("#log", VerticalScroll)
+            following = switched or log.max_scroll_y - log.scroll_y <= 1
+            activity.update(Text("\n").join(brief(entry) for entry in self.activity(name)[-HISTORY:]))
+            if following and not main.selections:
+                log.scroll_end(animate=False)
 
-    def details(self, line: Line) -> Group:
+    def find(self, key: str | None) -> Line | None:
+        """A row, whether or not the filter shows it."""
+        return next((line for line in lines(self.status.agents) if line.key == key), None)
+
+    def activity(self, name: str | None) -> list[Entry]:
+        return [entry for entry in self.entries if entry.agent == name]
+
+    def details(self, line: Line) -> Text:
         agent, parts = line.agent, []
         mark, style = icon(agent)
         state = "waiting for you" if agent.asking else word(agent.state)
         parts.append(Text.assemble((f"{mark} {agent.name}", "bold"), "  ", (state, style)))
         if plan := self.plans.get(agent.name) if line.depth else None:
+            if title := visible(str(plan.get("title", ""))).strip():
+                parts.append(Text(title, "bold"))
             parts.append(Text(visible(str(plan.get("goal", ""))).strip()))
-            parts += [Text(f"  ☐ {clean(item)}", "dim") for item in plan.get("acceptance", [])]
+            for number, item in enumerate(plan.get("acceptance", []), 1):
+                met = number in agent.met
+                parts.append(Text(f"  {'☑' if met else '☐'} {clean(item)}", "green" if met else "dim"))
+        if agent.notes:
+            parts.append(Text("reported by the agent:", "dim"))
+            for note in agent.notes[-NOTES:]:
+                at = time.strftime("%H:%M", time.localtime(note.time))
+                parts.append(Text.assemble((f"  {at} ", "dim"), clean(note.text)))
         if agent.needs:
             parts.append(Text("needs: " + ", ".join(agent.needs), "dim"))
         siblings = next((parent.tasks for _, parent in self.status.walk() if agent in parent.tasks), [])
@@ -330,11 +431,12 @@ class Top(App):
                     (clock(max(end - attempt.start, 0)), "dim"),
                 )
             )
+        parts += [Text(f"session {clean(s.stage)}: {clean(s.id)}", "dim") for s in agent.sessions]
         if agent.state in {STOPPED, HELD} and (agent.reason or agent.outcome):
             parts.append(Text(clean(f"{agent.outcome or word(agent.state)}: {agent.reason}"), "red"))
         if agent.asking:
             parts.append(Text(f"◆ {clean(agent.request) or 'fac review'}   press r", "bold yellow"))
-        return Group(*parts)
+        return Text("\n").join(parts)
 
     # Keys
 
@@ -343,7 +445,48 @@ class Top(App):
             self.selected = str(event.row_key.value)
             self.show()
 
+    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
+        self.action_open()
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Keys of the list do nothing in a session."""
+        return not (action in {"open", "next", "filter"} and isinstance(self.screen_stack[-1], Session))
+
+    def action_open(self) -> None:
+        if self.current():
+            self.push_screen(Session(self.selected))
+
+    def copy_to_clipboard(self, text: str) -> None:
+        super().copy_to_clipboard(text)
+        to_clipboard(text)
+        count = text.count("\n") + 1
+        self.notify(f"Copied {count} line{'s' * (count != 1)}.")
+
+    def action_copy(self) -> None:
+        """What is selected, or else the whole session of the agent."""
+        if selected := self.screen.get_selected_text():
+            self.copy_to_clipboard(selected)
+        elif line := self.inspected():
+            parts = [self.details(line), *(full(entry) for entry in self.activity(line.agent.name))]
+            self.copy_to_clipboard("\n".join(part.plain for part in parts))
+
+    def inspected(self) -> Line | None:
+        return self.find(self.screen.key) if isinstance(self.screen, Session) else self.current()
+
+    def action_chat(self) -> None:
+        line = self.inspected()
+        opens = [session for session in line.agent.sessions if session.open] if line else []
+        if not opens:
+            self.notify("There is no conversation to open here.")
+        elif line.agent.state == RUNNING and self.status.running:
+            self.notify("The agent is still working in it. Press w to follow, or r if it waits for you.")
+        else:
+            self.hand_over(self.command("chat", f"{line.agent.name}/{opens[-1].stage}"))
+
     def action_move(self, step: int) -> None:
+        if isinstance(self.screen, Session):
+            self.screen.query_one("#session").scroll_relative(y=step, animate=False)
+            return
         table = self.query_one(DataTable)
         table.move_cursor(row=max(table.cursor_row + step, 0))
 
@@ -367,11 +510,11 @@ class Top(App):
         return [*base, "--id", self.status.run_id, agent]
 
     def action_watch(self) -> None:
-        if line := self.current():
+        if line := self.inspected():
             self.hand_over(self.command("watch", line.agent.name))
 
     def action_review(self) -> None:
-        line = self.current()
+        line = self.inspected()
         if line is None or not line.agent.asking:
             self.notify("Nothing is waiting for you here. Press n for the next one.")
             return

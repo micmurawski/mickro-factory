@@ -47,7 +47,7 @@ Interview = Step(
 )
 Spec = Step("spec", reader, prompts.spec, inputs=["requirements"], outputs={"spec": "SPEC.md"})
 SpecReview = Step("spec-review", reader, prompts.spec_review, inputs=["requirements", "spec"])
-Plan = Step("plan", reader, prompts.plan, inputs=["spec"], outputs={"tasks": TaskFile("tasks.md", SliceTask)})
+Plan = Step("plan", reader, prompts.plan, inputs=["spec"], outputs={"tasks": TaskFile("tasks", SliceTask)})
 PlanReview = Step("plan-review", reader, prompts.plan_review, inputs=["spec", "tasks"])
 Code = Step("code", builder, prompts.code, inputs=["task", "spec"])
 TaskReview = Step("task-review", reader, prompts.task_review, inputs=["task", "spec"])

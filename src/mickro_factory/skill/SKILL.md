@@ -2,7 +2,7 @@
 name: mickro-factory
 description: Install the mickro-factory CLI (`fac`) and author recipes, the Python files that wire AI agents, checks and people into a software factory, starting from the bundled SDLC or deep-research starter. Use when someone wants to install mickro-factory or fac, set up a software factory or agent pipeline for a project, build a deep-research pipeline (fan-out explorers with an adversarial critic), write or change a recipe or factory.py, wire Step, Check, Human, Merge or each into a Flow, or run, resume and watch a factory.
 metadata:
-  version: 0.3.4
+  version: 0.3.5
 ---
 
 # mickro-factory
@@ -11,7 +11,7 @@ mickro-factory turns a Python expression into a software factory: agents do the 
 people approve it, and work that isn't good enough goes back. A **recipe** is a Python file that defines
 one `Flow`; `fac` runs it.
 
-This skill matches mickro-factory 0.3.4 (see `version` above). If `fac --version` reports another
+This skill matches mickro-factory 0.3.5 (see `version` above). If `fac --version` reports another
 version, run `fac skill install` to get the skill that matches it.
 
 ## Install the CLI
@@ -171,9 +171,11 @@ yourself unless asked: runs call agents and cost money.
 - **Files pass between steps as artifacts.** `outputs={"spec": "SPEC.md"}` names a file a step must
   write; a later step reads it with `inputs=["spec"]`. Run inputs (`--input issue=42`) are artifacts too.
   Inside `each`, the body gets the task as the input `"task"`.
-- **Task lists** come from `TaskFile("tasks.md")` (Markdown, easy to review) or `TaskFile("tasks.json")`.
-  Each task has `id`, `goal`, `acceptance`, `depends_on`. Add fields by subclassing `Task` and passing
-  `model=` to both `TaskFile(...)` and `each(...)`.
+- **Task lists** come from `TaskFile("tasks")` (a folder with a `task-<id>.md` per task and a generated,
+  sorted `tasks.md`), `TaskFile("tasks.md")` (one Markdown file) or `TaskFile("tasks.json")`. Each task
+  has `id`, an optional `title`, `goal`, `acceptance` and `depends_on`. Agents are asked to report their
+  progress on a task; don't add that to prompts. Add fields by subclassing `Task` and passing `model=`
+  to both `TaskFile(...)` and `each(...)`.
 - **Outcomes.** Every unit can end `done`. Reviewers can also answer `revise`. Agents can answer
   `blocked`, or any name listed in `routes=[...]`. `each` ends `incomplete` when a task fails. An outcome
   with no `-` route ends the run with that outcome.
@@ -207,6 +209,7 @@ fac run factory/factory.py --id shop --budget 20
 fac list runs                    # what ran, and how it ended
 fac top --id shop                # browse tasks and progress (needs the [tui] extra)
 fac watch --id shop code         # follow one agent
+fac chat --id shop code          # open an agent's conversation, when it is not working
 fac inbox / fac review           # what waits for a person, and answer it
 fac resume                       # continue a stopped run
 fac retry --id shop tasks        # on resume, run again the tasks that did not finish

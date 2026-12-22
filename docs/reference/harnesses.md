@@ -107,6 +107,8 @@ class Harness(Protocol):
   was stopped very early.
 - `chat_command` is the command a person runs to reopen the conversation, or `None` if there is none.
 - `start_command` is the command that runs an interactive step with a person.
+- `conversation(turn)` is optional, for tools that choose their own conversation ids: the tool's id, or
+  `None` while it is unknown. Without it, `turn.session_id` is shown to people.
 - To show activity in `fac watch`, call `turn.report(kind, text)` with `kind` one of `text`, `tool`,
   `result`, `output` or `note`.
 

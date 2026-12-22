@@ -24,7 +24,16 @@ from .harness import Harness, Reply, Turn
 from .models import BLOCKED, DONE, FAILED, REVISE, Artifact, Outcome, Session, TransientError, slug
 from .review import Request
 from .sandbox import Host, Launcher, Sandbox
-from .tasks import MarkdownTasks, Task, task_problems
+from .status import Chat
+from .tasks import (
+    GENERATED,
+    MarkdownTasks,
+    Task,
+    describe_task_directory,
+    read_task_directory,
+    render_tasks_index,
+    task_problems,
+)
 
 RETRY_DELAYS = (10, 60, 180)  # seconds
 INTERRUPTED = (
@@ -68,26 +77,79 @@ class JsonFile:
         return f"{self.path}, {self.format or 'JSON matching ' + json.dumps(TypeAdapter(self.type).json_schema())}"
 
 
-def TaskFile(path: str, model: type[Task] = Task) -> JsonFile:
+@dataclass(frozen=True)
+class TaskDirectory:
+    """A directory of `task-<id>.md` files and a generated `tasks.md` topological index."""
+
+    path: str
+    model: type[Task] = Task
+
+    def read(self, directory: Path) -> tuple[Any, list[str]]:
+        try:
+            return read_task_directory(directory, self.model), []
+        except ValueError as exc:
+            return None, str(exc).splitlines()
+
+    def describe(self) -> str:
+        return describe_task_directory(self.path, self.model)
+
+
+OutputSpec = str | JsonFile | TaskDirectory
+
+
+def TaskFile(path: str, model: type[Task] = Task) -> JsonFile | TaskDirectory:
     """A list of tasks with unique ids, known dependencies and no cycles.
 
-    A path ending in .md is a Markdown task list, easier for people to review; see MarkdownTasks.
+    A path ending in .md is a Markdown task list; a path without .json or .md
+    (such as "tasks" or "tasks/") is a directory of `task-<id>.md` files with a
+    generated topologically sorted `tasks.md` index.
     """
-    if path.endswith(".md"):
+    cleaned = path.rstrip("/")
+    if cleaned.endswith(".json"):
+        return JsonFile(cleaned, list[model], task_problems)
+    if cleaned.endswith(".md"):
         reader = MarkdownTasks(model)
-        return JsonFile(path, list[model], task_problems, parse=reader, format=reader.describe())
-    return JsonFile(path, list[model], task_problems)
+        return JsonFile(cleaned, list[model], task_problems, parse=reader, format=reader.describe())
+    return TaskDirectory(cleaned, model)
 
 
-def _collect(run: Run, scope: Scope, outputs: Mapping[str, str | JsonFile]) -> tuple[dict[str, Artifact], list[str]]:
+def _copy_synced(source: Path, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+    with target.open("rb") as copy:
+        os.fsync(copy.fileno())  # The journal will say that this exists.
+
+
+def _collect(run: Run, scope: Scope, outputs: Mapping[str, OutputSpec]) -> tuple[dict[str, Artifact], list[str]]:
     """Validate and snapshot files, so later edits cannot change what was reviewed."""
     artifacts, problems = {}, []
+    workspace_root = scope.workspace.resolve()
     for name, spec in outputs.items():
-        relative = spec.path if isinstance(spec, JsonFile) else spec
+        relative = spec.path if isinstance(spec, (JsonFile, TaskDirectory)) else spec
         source = scope.workspace / relative
         # A link could point at a host file that the sandbox itself cannot read.
-        if not source.resolve().is_relative_to(scope.workspace.resolve()):
+        if not source.resolve().is_relative_to(workspace_root):
             problems.append(f"{relative}: must be a real file inside the workspace")
+            continue
+        target = run.artifacts / slug(scope.path, scope.cause) / relative
+        if isinstance(spec, TaskDirectory):
+            if not source.is_dir():
+                problems.append(f"{relative}: directory was not created")
+                continue
+            escaped = [e.name for e in sorted(source.iterdir()) if not e.resolve().is_relative_to(workspace_root)]
+            if escaped:
+                problems.append(f"{relative}: {', '.join(escaped)} must stay inside the workspace")
+                continue
+            data, found = spec.read(source)
+            if found:
+                problems += [f"{relative}: {problem}" for problem in found]
+                continue
+            (source / "tasks.md").write_text(render_tasks_index(data), encoding="utf-8")
+            shutil.rmtree(target, ignore_errors=True)
+            target.mkdir(parents=True, exist_ok=True)
+            for item in [source / "tasks.md", *sorted(source.glob("task-*.md"))]:
+                _copy_synced(item, target / item.name)
+            artifacts[name] = Artifact(kind="json", value=data, path=str(target), source=str(source))
             continue
         if not source.is_file():
             problems.append(f"{relative}: file was not created")
@@ -98,16 +160,28 @@ def _collect(run: Run, scope: Scope, outputs: Mapping[str, str | JsonFile]) -> t
             if found:
                 problems += [f"{relative}: {problem}" for problem in found]
                 continue
-        target = run.artifacts / slug(scope.path, scope.cause) / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
-        with target.open("rb") as copy:
-            os.fsync(copy.fileno())  # The journal will say that this exists.
+        _copy_synced(source, target)
         kind = "json" if isinstance(spec, JsonFile) else "file"
         # A parsed file keeps its data too: the snapshot is for people, the value for the flow.
         value = data if isinstance(spec, JsonFile) and spec.parse else None
         artifacts[name] = Artifact(kind=kind, value=value, path=str(target), source=str(source))
     return artifacts, problems
+
+
+def _clear_earlier_plans(scope: Scope, outputs: Mapping[str, OutputSpec]) -> None:
+    """Task files that an earlier run left (and probably committed) would join the new plan."""
+    current = {artifact.source for artifact in scope.artifacts.values()}
+    for spec in outputs.values():
+        if not isinstance(spec, TaskDirectory):
+            continue
+        folder = scope.workspace / spec.path
+        index = folder / "tasks.md"
+        if str(folder) in current or not folder.resolve().is_relative_to(scope.workspace.resolve()):
+            continue
+        # Without our index, somebody else wrote these files.
+        if index.is_file() and index.read_text(encoding="utf-8", errors="replace").startswith(GENERATED):
+            for file in [*folder.glob("task-*.md"), index]:
+                file.unlink()
 
 
 def _need(unit: Unit, inputs: Sequence[str], available: frozenset[str]) -> None:
@@ -135,7 +209,7 @@ class Step(Unit):
     harness: Harness
     prompt: str
     inputs: Sequence[str] = ()
-    outputs: Mapping[str, str | JsonFile] = field(default_factory=dict)
+    outputs: Mapping[str, OutputSpec] = field(default_factory=dict)
     routes: Sequence[str] = ()  # extra outcomes the agent may choose, for `step - "name" >> ...`
     interactive: bool = False  # work with a person in a terminal window
     session: Literal["resume", "fresh"] = "resume"
@@ -151,7 +225,7 @@ class Step(Unit):
             if isinstance(getattr(self, field_name), str):
                 raise FlowError(f"{field_name} must be a list of names")
         for spec in self.outputs.values():
-            path = PurePosixPath(spec.path if isinstance(spec, JsonFile) else spec)
+            path = PurePosixPath(spec.path if isinstance(spec, (JsonFile, TaskDirectory)) else spec)
             if path.is_absolute() or ".." in path.parts:
                 raise FlowError(f"Output {path} must stay inside the workspace")
 
@@ -187,13 +261,30 @@ class Step(Unit):
             for name in self.inputs:
                 artifact = scope.artifacts[name]
                 inline = artifact.value if isinstance(artifact.value, str) else json.dumps(artifact.value, indent=2)
-                lines.append(f"### {name}\n{inline if artifact.kind == 'value' else 'Read ' + artifact.path}")
+                where = (
+                    f"Read {artifact.path}/tasks.md and the task-*.md files in {artifact.path}"
+                    if artifact.path and Path(artifact.path).is_dir()
+                    else f"Read {artifact.path}"
+                )
+                lines.append(f"### {name}\n{inline if artifact.kind == 'value' else where}")
             parts.append("## Inputs\n" + "\n\n".join(lines))
         if self.outputs:
             lines = []
             for spec in self.outputs.values():
-                lines.append(f"- {spec.describe() if isinstance(spec, JsonFile) else spec}")
+                lines.append(f"- {spec.describe() if isinstance(spec, (JsonFile, TaskDirectory)) else spec}")
             parts.append("## Files to write, relative to the working directory\n" + "\n".join(lines))
+        criteria = scope.run.progress.criteria(scope.path) if "task" in self.inputs else []
+        if criteria and not scope.reviewing and not self.interactive:
+            numbered = "\n".join(f"{number}. {item}" for number, item in enumerate(criteria, 1))
+            parts.append(
+                "## Report progress\n"
+                "A person follows this task. As you work, say these on a line of their own in a message:\n"
+                "- `PROGRESS: <what is done, what is next>` after each significant step;\n"
+                "- `PROGRESS [x] <number>: <how you verified it>` once an acceptance criterion is met, or"
+                " `PROGRESS [ ] <number>: <why>` if it turns out that it is not.\n"
+                "They are copied to the task's progress file for you; do not write progress to files.\n"
+                f"The acceptance criteria:\n{numbered}"
+            )
         if self.interactive:
             parts.append(
                 "You are talking with a person. When the work is finished, tell them to type /exit to continue."
@@ -219,6 +310,8 @@ class Step(Unit):
             # The open request, if any, continues the conversation; without one it never began.
             resume = key in run.sessions
         session_id = unfinished or run.sessions.get(key) or str(uuid4())
+        if not resume and not scope.feedback and not run.journal.interrupted(scope.path, scope.cause):
+            _clear_earlier_plans(scope, self.outputs)
         # Saved before the agent starts, so that a crash does not lose the conversation.
         run.journal.emit("session", path=scope.path, cause=scope.cause, id=session_id)
         prompt = await self._prompt(scope, resume and unfinished is None)
@@ -226,6 +319,15 @@ class Step(Unit):
             prompt = f"{INTERRUPTED}\n\n{prompt}"
         feedback = scope.feedback
         launcher = scope.launcher(self.sandbox, key, agent=True)
+        attached = False
+
+        def report(kind: Kind, text: str) -> None:
+            nonlocal attached
+            attached = attached or self._attach(scope, turn)  # some tools name the conversation once it has begun
+            if kind == "text" and not scope.reviewing:
+                run.progress.reported(scope.path, text)
+            run.report(scope, kind, text)
+
         for attempt in range(self.repairs + 1):
             run.check_budget()
             turn = Turn(
@@ -240,11 +342,13 @@ class Step(Unit):
                 inputs={name: scope.artifacts[name].load() for name in self.inputs},
                 feedback=feedback,
                 timeout=self.timeout,
-                report=partial(run.report, scope),
+                report=report,
                 permissions=run.permissions,
             )
+            attached = self._attach(scope, turn)
             run.report(scope, "prompt", feedback or self.prompt)
             reply = await (self._converse(scope, turn, attempt) if self.interactive else self._run(scope, turn))
+            self._attach(scope, turn)
             run.spend(scope, reply.cost_usd, reply.tokens_in + reply.tokens_out)
             if reply.status not in (*turn.outcomes, FAILED):
                 raise ValueError(f"{self.name} returned unknown status {reply.status!r}")
@@ -263,6 +367,16 @@ class Step(Unit):
             feedback = "The required outputs are not valid yet:\n" + "\n".join(f"- {p}" for p in problems)
             prompt = f"{feedback}\nFix them, then finish again."
         return Outcome(status=FAILED, feedback=feedback)
+
+    def _attach(self, scope: Scope, turn: Turn) -> bool:
+        """Publish which conversation this is, by the id its own tool uses; whether that is known yet."""
+        find = getattr(self.harness, "conversation", None)
+        id = find(turn) if find else turn.session_id
+        if id:
+            command, stop = _for_person(turn.launcher, self.harness.chat_command(turn))
+            chat = Chat(cwd=str(turn.cwd), command=command, stop=stop) if command else None
+            scope.run.progress.session(scope.path, id, chat)
+        return bool(id)
 
     async def _run(self, scope: Scope, turn: Turn) -> Reply:
         """One turn, continued in the same conversation after network or service problems."""
@@ -292,7 +406,7 @@ class Step(Unit):
                 context=turn.feedback,
                 workspace=str(scope.workspace),
                 files={
-                    name: str(scope.workspace / (spec.path if isinstance(spec, JsonFile) else spec))
+                    name: str(scope.workspace / (spec.path if isinstance(spec, (JsonFile, TaskDirectory)) else spec))
                     for name, spec in self.outputs.items()
                 },
                 start=start,

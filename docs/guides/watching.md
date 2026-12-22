@@ -74,16 +74,24 @@ fac top --id shop
 ```
 
 It lists every step and task with its stages, round, time, cost and what it is doing now. Pick a task
-to see its goal, acceptance criteria, what it needs and what needs it, every round of each stage with
-how it ended, and its agent's activity.
+to see its goal, acceptance criteria with those its agent reports as met, the progress it reported,
+what it needs and what needs it, every round of each stage with how it ended, its session ids, and its
+agent's activity. Press Enter to read its whole session, with prompts and results in full.
+
+To copy text, drag over it with the mouse and press `y` (or Ctrl-C). Without a selection, `y` copies
+the whole session. It uses `pbcopy`, `wl-copy`, `xclip` or `xsel`, and asks the terminal as well, which
+is what works over SSH.
 
 | Key | Does |
 | --- | --- |
-| `j` / `k`, arrows | Move. |
+| `j` / `k`, arrows | Move, or scroll in a session. |
+| `o`, Enter | Open the selected agent's session; Esc goes back. |
+| `y` | Copy the selected text, or the whole session. |
 | `n` | The next task that needs you: one asking for a person, failed or blocked. |
 | `f` | Filter: all, active, needs attention, done. |
 | `w` | Follow the selected agent with `fac watch`. |
 | `r` | Answer the selected agent's request with `fac review`. |
+| `c` | Open its conversation with `fac chat`, when it is not working. |
 | `q` | Quit. |
 
 ## From Python

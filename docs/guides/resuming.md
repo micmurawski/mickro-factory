@@ -50,6 +50,25 @@ Don't approve `help` to get there: a run that ended `done` cannot be resumed.
 
 The run must not be running. A step that never ended needs no retry: resuming continues it.
 
+## Open an agent's conversation
+
+`fac resume` continues interrupted conversations by itself; you never need to give it a session id. To
+ask an agent why it did something, or to continue its work by hand, open its conversation:
+
+```sh
+fac chat --id shop parser          # the latest conversation of task `parser`
+fac chat --id shop parser/code     # that of one stage
+```
+
+It opens in the agent's own tool, directory and sandbox. It is refused while the agent is working,
+since two at once would garble the conversation. If the task had not finished, `fac resume` continues
+from where you left the conversation and the files. What you change in the worktree of a task that was
+already merged is not merged again.
+
+The ids are in the task files, `status.json` and `fac top`. They are the ids the tool itself uses, so
+without a sandbox `claude --resume ID` in the task's worktree works too. Codex and Antigravity choose
+theirs, so those appear once the agent has started.
+
 ## What may change between attempts
 
 The flow's shape, its inputs and its workspace must stay the same; otherwise resuming fails with "was

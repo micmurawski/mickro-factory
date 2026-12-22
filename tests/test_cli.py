@@ -205,3 +205,36 @@ def test_top_says_how_to_install_textual(fac, tmp_path, monkeypatch):
     code, _, err = fac("top")
     assert code == 1 and "pip install 'mickro-factory[tui]'" in err
     assert "No run with id 'nope'" in fac("top", "--id", "nope")[2]
+
+
+CHATTY = """
+import sys
+from mickro_factory import Flow, Reply, Scripted, Step
+note = "import pathlib, sys; pathlib.Path('opened').write_text(sys.argv[1])"
+def harness(status):
+    return Scripted(lambda turn: Reply(status), chat=[sys.executable, "-c", note])
+factory = Flow(Step("code", harness("done"), "x") * Step("review", harness("done"), "x") >> Step("last", harness("blocked"), "x"))
+"""
+
+
+def test_chat_opens_a_conversation_unless_its_agent_is_working(fac, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    (tmp_path / "recipe.py").write_text(CHATTY)
+    fac("run", str(tmp_path / "recipe.py"), "--id", "shop", "--workspace", str(work), "--in-place")
+    directory = tmp_path / "home/runs/shop"
+    row = load(directory).agents[0]
+    ids = {conversation.stage: conversation.id for conversation in row.sessions}
+    assert list(ids) == ["code", "review"]
+    for asked, stage in ((f"{row.name}/code", "code"), (row.name, "review")):
+        assert fac("chat", "--id", "shop", asked)[0] == 0
+        assert (work / "opened").read_text() == ids[stage]
+    assert "It has: code, review" in fac("chat", f"{row.name}/nope")[2]
+    assert "No agent named 'nope'" in fac("chat", "nope")[2]
+    assert all(stat.S_IMODE(path.stat().st_mode) == 0o700 for path in (directory, directory / "chats"))
+
+    status = load(directory)
+    status.active, status.pid, status.agents[0].state = True, os.getpid(), "running"
+    status.save(directory)
+    code, _, err = fac("chat", row.name)
+    assert code == 2 and "still working" in err

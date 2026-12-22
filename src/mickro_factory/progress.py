@@ -9,13 +9,14 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import shlex
 import sys
 import time
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Any, Self
 
 from rich.console import Console, Group
 from rich.live import Live
@@ -24,11 +25,25 @@ from rich.table import Table
 from rich.text import Text
 
 from .models import BLOCKED, DONE, EXHAUSTED, Outcome
-from .status import AgentStatus, Plan, RunStatus, dependents, depths, load
+from .status import (
+    PLANS,
+    AgentStatus,
+    Chat,
+    Conversation,
+    Note,
+    Plan,
+    RunStatus,
+    _write,
+    default_home,
+    dependents,
+    depths,
+    load,
+    plan_slug,
+)
+from .tasks import Task, render_task_detail, render_tasks_index
 
 if TYPE_CHECKING:
     from .dsl import Flow, Unit
-    from .tasks import Task
 
 WAITING, RUNNING, FINISHED, STOPPED, HELD = "waiting", "running", "finished", "stopped", "held"
 ICONS = {
@@ -40,6 +55,12 @@ ICONS = {
 }
 WIDTH, BAR = 100, 15
 FRAMES = SPINNERS["dots"]["frames"]
+NOTES, NOTE_LENGTH = 30, 300  # progress notes kept per task, and characters of each
+# PROGRESS: the parser reads comments   or, about the second acceptance criterion,   PROGRESS [x] 2: test_empty passes
+REPORT = re.compile(
+    r"^[ \t]*(?:[-*][ \t]+)?[*`]*PROGRESS(?:[ \t]*\[([ xX])\][ \t]*(\d+))?[*`]*:[*`]*[ \t]*(.*?)[*`]*[ \t]*$",
+    re.MULTILINE,
+)
 
 
 def clean(text: object) -> str:
@@ -124,6 +145,11 @@ class Row:
     reason: str = ""
     began: float | None = None  # wall clock
     ended: float | None = None
+    criteria: list[str] = field(default_factory=list)  # a task's acceptance criteria
+    met: set[int] = field(default_factory=set)  # those its agent says are met, counted from 1
+    notes: list[Note] = field(default_factory=list)
+    sessions: dict[str, Conversation] = field(default_factory=dict)  # stage -> its latest conversation
+    before: AgentStatus | None = None  # what an earlier attempt of the run published about it
 
     @property
     def unmet(self) -> list[str]:
@@ -189,6 +215,8 @@ class Progress:
         before = load(directory) if directory else None
         self._before = {agent.name: agent for agent in before.agents} if before else {}
         self._began = before.started if before else time.time()
+        self._plans: dict[str, tuple[type[Task], list[dict], dict[str, Row]]] = {}  # each() path -> its tasks
+        self._rendered: dict[Path, str] = {}
         self._rows: dict[str, Row] = {}
         self._asking: dict[str, str] = {}  # step path -> command that answers it
         self._started = time.monotonic()
@@ -243,6 +271,50 @@ class Progress:
             result=self._result.status if self._result else None,
             agents=[self._status(row) for row in self.roots.values()],
         ).save(self._directory)
+        self._save_task_files()
+
+    def _save_task_files(self) -> None:
+        """For people: the task list and a file per task, with their progress. Agents report theirs, and
+        only this process writes it, so parallel tasks and their branches never conflict over it."""
+        for path, (model, items, rows) in self._plans.items():
+            status: dict[str, dict[str, Any]] = {}
+            for task_id, row in rows.items():
+                asking = self._is_asking(row)
+                state = "waiting for you" if asking else {FINISHED: "done", HELD: "blocked"}.get(row.state, row.state)
+                mark = "◆" if asking else ICONS.get(row.state, ("?", ""))[0]
+                rounds = f"{r[0]}/{r[1]}" if (r := row.rounds) else ""
+                elapsed = clock(row.seconds) if row.seconds else ""
+                cost = money(row.cost, row.tokens, row.unpriced, blank=True)
+                detail = (
+                    row.reason
+                    or row.detail
+                    or (f"needs {', '.join(row.unmet)}" if row.state == WAITING and row.unmet else "")
+                )
+                met = f"{len(row.met)}/{len(row.criteria)} met" if row.met else ""
+                parts = (row.stage, f"round {rounds}" if rounds else "", met, elapsed, cost)
+                summary = " · ".join(part for part in parts if part)
+                status[task_id] = {
+                    "mark": mark,
+                    "state": state,
+                    "stage": row.stage,
+                    "round": rounds,
+                    "time": elapsed,
+                    "cost": cost,
+                    "detail": detail,
+                    "summary": summary,
+                    "met": row.met,
+                    "notes": row.notes,
+                    "sessions": list(row.sessions.values()),
+                }
+            folder = self._directory / PLANS / plan_slug(path)
+            folder.mkdir(parents=True, exist_ok=True)
+            files = {folder / "tasks.md": render_tasks_index(items, status)}
+            for item in items:
+                files[folder / f"task-{item['id']}.md"] = render_task_detail(item, model, status.get(item["id"]))
+            for target, text in files.items():
+                if self._rendered.get(target) != text:
+                    _write(target, text)
+                    self._rendered[target] = text
 
     def _status(self, row: Row) -> AgentStatus:
         waiting = f"needs {', '.join(row.unmet)}" if row.state == WAITING and row.unmet else ""
@@ -267,6 +339,9 @@ class Progress:
             began=row.began,
             ended=row.ended,
             concurrency=row.concurrency,
+            met=sorted(row.met),
+            notes=row.notes,
+            sessions=list(row.sessions.values()),
             tasks=[self._status(task) for task in row.tasks.values()],
         )
 
@@ -330,13 +405,72 @@ class Progress:
         parent = self._find(path)
         parent.concurrency = concurrency
         parent.tasks = {}
+        earlier = self._before.get(parent.name)
+        before = {task.name: task for task in earlier.tasks} if earlier else {}
         for task in tasks:
-            row = Row(task.id, body, stages=_stages(body), needs=tuple(task.depends_on), siblings=parent.tasks)
+            row = Row(
+                task.id,
+                body,
+                stages=_stages(body),
+                needs=tuple(task.depends_on),
+                siblings=parent.tasks,
+                criteria=task.acceptance,
+                before=before.get(task.id),
+            )
+            if row.before:
+                self._remember(row, row.before)
             parent.tasks[task.id] = self._rows[f"{path}[{task.id}]"] = row
+        plan = [{k: v for k, v in task.model_dump(mode="json").items() if k != "title" or v} for task in tasks]
+        self._plans[path] = (type(tasks[0]) if tasks else Task, plan, parent.tasks)
         if self._directory is not None:
-            plan = [task.model_dump(mode="json") for task in tasks]
+            wanted = {f"task-{task.id}.md" for task in tasks}
+            for file in (self._directory / PLANS / plan_slug(path)).glob("task-*.md"):
+                if file.name not in wanted:
+                    file.unlink()  # of a plan that has been replaced
             Plan(path=path, concurrency=concurrency, stages=_stages(body), tasks=plan).save(self._directory)
         self._save()
+
+    def criteria(self, path: str) -> list[str]:
+        """The acceptance criteria of the task this step works on; none outside each()."""
+        row = self._find(path)
+        return row.criteria if row else []
+
+    def reported(self, path: str, text: str) -> None:
+        """Pick the progress out of what a task's agent said."""
+        row = self._find(path)
+        if row is None or not row.criteria:
+            return
+        found = False
+        for mark, number, said in REPORT.findall(text):
+            if number and not 1 <= int(number) <= len(row.criteria):
+                continue
+            if number:
+                (row.met.discard if mark == " " else row.met.add)(int(number))
+                said = f"{'met' if mark != ' ' else 'not met'}: {row.criteria[int(number) - 1]}" + (
+                    said and f" ({said})"
+                )
+            if said := clean(said)[:NOTE_LENGTH]:
+                found = True
+                row.notes = [*row.notes, Note(time=time.time(), stage=self.where(path)[1], text=said)][-NOTES:]
+        if found:
+            self._save()
+
+    def session(self, path: str, id: str, chat: Chat | None) -> None:
+        """Which conversation a step is having."""
+        row, stage = self._find(path), self.where(path)[1]
+        if row is None:
+            return
+        command = ""
+        if chat and self._directory is not None:
+            chat.save(self._directory, row.name, stage)
+            home = self._directory.parent.parent
+            options = [] if home == default_home().resolve() else ["--home", str(home)]
+            command = shlex.join(["fac", *options, "chat", "--id", self.run_id, f"{row.name}/{stage}"])
+        conversation = Conversation(stage=stage, id=id, open=command)
+        if row.sessions.get(stage) != conversation:
+            row.sessions.pop(stage, None)  # so that the latest is last
+            row.sessions[stage] = conversation
+            self._save()
 
     def task_started(self, path: str) -> None:
         self._rows[path].start()
@@ -401,7 +535,8 @@ class Progress:
 
     def _finish(self, row: Row, outcome: Outcome) -> None:
         row.stop(FINISHED if outcome.status == DONE else STOPPED)
-        if not row.live and row in self.roots.values() and (before := self._before.get(row.name)):
+        before = self._before.get(row.name) if row in self.roots.values() else row.before
+        if not row.live and before:
             self._restore(row, before)
         row.outcome = outcome.status
         if outcome.status == DONE:
@@ -425,20 +560,29 @@ class Progress:
             ok = outcome.status == DONE
             self.log("✓" if ok else "✗", row.name, said, style="green" if ok else "red", extra=extra)
 
+    @staticmethod
+    def _remember(row: Row, before: AgentStatus) -> None:
+        row.met, row.notes = set(before.met), before.notes
+        row.sessions = {conversation.stage: conversation for conversation in before.sessions}
+
     def _restore(self, row: Row, before: AgentStatus) -> None:
         """Keep the figures of work that an earlier attempt did."""
         row.elapsed, row.cost, row.peak, row.stage = before.seconds, before.cost, before.round, before.stage
         row.tokens, row.unpriced = before.tokens, before.unpriced
         row.began, row.ended = before.began or row.began, before.ended or row.ended
         row.concurrency = before.concurrency or row.concurrency
+        self._remember(row, before)
+        body = next((unit.body for unit in row.unit.walk() if _is_each(unit)), None)
         row.tasks = {}
+        if body is None:
+            return
         for task in before.tasks:
             restored = Row(
                 task.name,
-                row.unit.body,
+                body,
                 state=task.state,
                 detail=task.detail,
-                stages=task.stages or _stages(row.unit.body),
+                stages=task.stages or _stages(body),
                 needs=tuple(task.needs),
                 siblings=row.tasks,
                 outcome=task.outcome,

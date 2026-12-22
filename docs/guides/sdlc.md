@@ -27,7 +27,7 @@ Run it in the repository you want to change. It calls Claude many times; set a b
 | --- | --- | --- | --- |
 | interview | An agent interviews you, using the `grilling` skill, until no decision is open. | answer in a window | `REQUIREMENTS.md` |
 | spec | A spec, read by a fresh reviewer (up to 3 rounds). | answer open questions, approve | `SPEC.md` |
-| plan | Tasks as vertical slices, checked by an analyst (up to 3 rounds). | approve | `tasks.md` |
+| plan | Tasks as vertical slices, checked by an analyst (up to 3 rounds). | approve | `tasks/` (`tasks.md`, `task-*.md`) |
 | tasks | Each task: code test first, every check, a review, merge; in its own worktree. | help if tasks don't finish | |
 | hardening | The whole change: every check, then a review of the whole branch (up to 3 rounds). | | |
 | pull request | A pull request description and changelog entry. | approve to merge | `PR.md`, `CHANGELOG.md` |
@@ -73,9 +73,10 @@ Replace a `Pass` with a `Step`, a `Check` or a nested `Flow`, and the rest of th
 
 ## Tasks with interfaces
 
-The planner writes `tasks.md` with `SliceTask`, a [task model](tasks.md#your-own-task-fields) that adds
-`interfaces`: what a task provides to others and uses from them, with exact names and signatures, so
-tasks built at the same time fit together. A plan reviewer checks that every requirement has a task,
+The planner writes `tasks/task-<id>.md` files (and mickro-factory generates the topologically
+sorted `tasks/tasks.md` index) with `SliceTask`, a [task model](tasks.md#your-own-task-fields) that
+adds `interfaces`: what a task provides to others and uses from them, with exact names and signatures,
+so tasks built at the same time fit together. A plan reviewer checks that every requirement has a task,
 that tasks are small and testable, and that dependencies and interfaces agree.
 
 ## Skills

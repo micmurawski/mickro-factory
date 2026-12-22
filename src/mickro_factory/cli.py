@@ -19,12 +19,13 @@ from rich.console import Console
 from .dsl import FlowError, check_name
 from .journal import Journal, RunActive
 from .models import BLOCKED, DONE, PERMISSIONS, REVISE
+from .progress import RUNNING
 from .recipe import load_flow
-from .review import Ticket, default_home, pending
+from .review import Ticket, pending
 from .sandbox import SandboxError
 from .scaffold import copy, starters
 from .skill import install, library_version, skill_version, target
-from .status import load, load_all
+from .status import Chat, default_home, load, load_all
 from .watch import choose, find, follow, follow_all, show_agents, show_runs
 
 LAUNCH = "launch.json"  # how to start this run again
@@ -74,7 +75,9 @@ def _chat(ticket: Ticket) -> bool:
 
 def _finished(ticket: Ticket) -> bool:
     """Whether an interactive step wrote its outputs, at least one of them since it was requested."""
-    files = [Path(file) for file in ticket.request.files.values()]
+    if any(Path(file).is_dir() and not any(Path(file).glob("task-*.md")) for file in ticket.request.files.values()):
+        return False
+    files = [Path(file) for file in _review_files(ticket.request.files)]
     since = ticket.file.stat().st_mtime
     return bool(files) and all(f.is_file() for f in files) and any(f.stat().st_mtime >= since for f in files)
 
@@ -86,6 +89,21 @@ def _accept(ticket: Ticket) -> int:
     except FileExistsError:
         print("Already answered elsewhere.")
     return 0
+
+
+def _review_files(files: dict[str, str]) -> list[str]:
+    """Expand any directory artifact into its index and task files for viewing."""
+    paths: list[str] = []
+    for file in files.values():
+        path = Path(file)
+        if path.is_dir():
+            index = path / "tasks.md"
+            if index.is_file():
+                paths.append(str(index))
+            paths.extend(str(item) for item in sorted(path.glob("task-*.md")))
+        else:
+            paths.append(file)
+    return paths
 
 
 def review(ticket: Ticket) -> int:
@@ -127,7 +145,7 @@ def review(ticket: Ticket) -> int:
                 return _accept(ticket)
         elif choice == "v":
             pager = shlex.split(os.environ.get("PAGER", "less"))
-            subprocess.run([*pager, *request.files.values()], check=False)
+            subprocess.run([*pager, *_review_files(request.files)], check=False)
         elif choice == "d":
             _git(ticket, "diff", request.base)
         else:
@@ -263,6 +281,40 @@ def _watch(args: argparse.Namespace) -> int:
         names = ", ".join(row.name for _, row in status.walk())
         raise FlowError(f"No agent named {agent!r} in {directory.name}. Agents: {names}")
     return follow(directory, agent, console, linger=args.linger)
+
+
+def _open_chat(args: argparse.Namespace) -> int:
+    """Open an agent's conversation, to look into it or continue it by hand."""
+    directory = _run_directory(args.home, args.id)
+    status = load(directory)
+    name, _, stage = args.agent.partition("/")
+    if (agent := find(status, name)) is None:
+        raise FlowError(f"No agent named {name!r} in {directory.name}. See: fac list agents")
+    stages = [conversation.stage for conversation in agent.sessions if conversation.open]
+    if not stages or (stage and stage not in stages):
+        known = f"It has: {', '.join(stages)}" if stages else "It has none"
+        raise FlowError(f"{args.agent!r} has no conversation to open. {known}")
+    if status.running and agent.state == RUNNING:
+        how = "Answer it with: fac review" if agent.asking else "Follow it with: fac watch"
+        raise FlowError(f"{name!r} is still working, and two at once would garble its conversation. {how}")
+    if (chat := Chat.load(directory, name, stage or stages[-1])) is None:
+        raise FlowError(f"How to open {args.agent!r} was not recorded")
+    if not Path(chat.cwd).is_dir():
+        raise FlowError(f"The directory of this conversation is gone: {chat.cwd}")
+
+    def closed(*_):
+        raise EOFError  # Closing the window must still end a sandboxed chat.
+
+    signal.signal(signal.SIGHUP, closed)
+    try:
+        return subprocess.run(chat.command, cwd=chat.cwd, check=False).returncode
+    except OSError as exc:
+        raise FlowError(f"Could not start the conversation: {exc}") from exc
+    except EOFError:
+        return 1
+    finally:
+        if chat.stop:
+            subprocess.run(chat.stop, check=False, capture_output=True)
 
 
 def _top(args: argparse.Namespace) -> int:
@@ -410,6 +462,10 @@ def _parser() -> argparse.ArgumentParser:
 
     top = add("top", _top, "see every task of a run and what it is doing, live or afterwards")
     top.add_argument("--id", help="run (default: the latest)")
+
+    chat = add("chat", _open_chat, "open an agent's conversation, to look into it or continue it by hand")
+    chat.add_argument("agent", help="name from `fac list agents`, or AGENT/STAGE (default: its latest stage)")
+    chat.add_argument("--id", help="run (default: the latest)")
 
     add("inbox", _inbox, "list what is waiting for you")
     skill = add("skill", _skill, "show or install the Claude Code skill for writing recipes")
