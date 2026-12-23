@@ -1,0 +1,6 @@
+{
+  "name": "venture",
+  "version": "0.1.0",
+  "description": "Skills used by the mickro-factory venture starter recipe (fac new --starter venture): running experiments, and auditing their results.",
+  "license": "MIT"
+}

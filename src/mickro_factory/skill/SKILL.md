@@ -1,6 +1,6 @@
 ---
 name: mickro-factory
-description: Install the mickro-factory CLI (`fac`) and author recipes, the Python files that wire AI agents, checks and people into a software factory, starting from a bundled starter: SDLC, SDLC with GitHub review in the loop, one pull request per task, or deep research. Use when someone wants to install mickro-factory or fac, set up a software factory or agent pipeline for a project, have a team review and approve agents' work in GitHub pull requests, build a deep-research pipeline (fan-out explorers with an adversarial critic), write or change a recipe or factory.py, wire Step, Check, Human, Merge or each into a Flow, or run, resume and watch a factory.
+description: Install the mickro-factory CLI (`fac`) and author recipes, the Python files that wire AI agents, checks and people into a software factory, starting from a bundled starter: SDLC, SDLC with GitHub review in the loop, one pull request per task, deep research, or R&D within a budget. Use when someone wants to install mickro-factory or fac, set up a software factory or agent pipeline for a project, have a team review and approve agents' work in GitHub pull requests, build a deep-research pipeline (fan-out explorers with an adversarial critic), improve a measurable solution by funding competing R&D directions, write or change a recipe or factory.py, wire Step, Check, Human, Merge or each into a Flow, or run, resume and watch a factory.
 metadata:
   version: 0.3.8
 ---
@@ -142,6 +142,20 @@ Adapt it the same way: the settings at the top, prompts in `prompts/`, and `crit
 another harness that can search the web. Keep the critic a verifier with its own fresh conversation
 (`session="fresh"`): it must open sources and give verdicts with URLs, not argue with the explorers.
 Every agent gets `WebSearch` and `WebFetch`; none needs `Bash`.
+
+**R&D on something measurable.** When several approaches should compete to beat a baseline, and a command
+can score them, start from the venture starter:
+
+```sh
+fac new factory --starter venture
+```
+
+It funds directions in rounds by measured score (`WIDTH`, `DEPTH`), keeps every direction's work on
+`factory/<run-id>/saved/<id>`, and merges only a winner that also beats the baseline on a holdout. Before the
+first run the person needs a committed `evaluator/` with `dev/inputs` and `dev/answers`, a holdout outside the
+repository, and a token file for the sandbox: its README has the contract. Set `RUN`, `SCORE` and `MIN_MARGIN`
+to fit. Ask for a trusted metric first; without one, don't use this starter. Never put the holdout in the
+repository, read it, or replace the sandbox with `Host`.
 
 For a very small factory (one or two steps), skip the starter and write it directly:
 

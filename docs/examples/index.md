@@ -23,7 +23,7 @@ python examples/fitness_coach.py               # in ~/.mickro-factory/fitness, b
 
 ## Recipes in the README
 
-The [README](../../README.md#examples) has thirteen short, complete recipes. Save one as `factory.py`
+The [README](../../README.md#examples) has short, complete recipes. Save one as `factory.py`
 and run it in a git repository with `fac run factory.py`.
 
 | Recipe | Shows | Guide |
@@ -40,5 +40,6 @@ and run it in a git repository with `fac run factory.py`.
 | 10. The whole factory | everything together | [Concepts](../concepts.md) |
 | 11. A complete SDLC | `examples/sdlc/`, `Pass`, `Prompts`, plugins | [The SDLC recipe](../guides/sdlc.md) |
 | 12. Deep research | `examples/research/`, layers built in a loop, `Check` functions, `session="fresh"` | [The research recipe](../guides/research.md) |
-| 13. Reusable prompts | `PromptTemplate` | [Write a recipe](../guides/recipes.md#reusable-prompts) |
-| 14. Try it without agents | `Scripted`, `isolate=False` | [Test recipes without agents](../guides/testing.md) |
+| 13. R&D within a budget | `examples/venture/`, rounds built in a loop, steps done by code, a sandbox per `Check` | [The venture recipe](../guides/venture.md) |
+| 14. Reusable prompts | `PromptTemplate` | [Write a recipe](../guides/recipes.md#reusable-prompts) |
+| 15. Try it without agents | `Scripted`, `isolate=False` | [Test recipes without agents](../guides/testing.md) |
