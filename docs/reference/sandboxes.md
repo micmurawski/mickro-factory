@@ -96,13 +96,14 @@ A sandbox is any object with:
 ```python
 class Sandbox(Protocol):
     async def check(self) -> None: ...      # raise SandboxError if it cannot work; called before a run
-    def wrap(self, command, room, *, name, agent, interactive=False) -> list[str]: ...
+    def wrap(self, command, room, *, name, agent, interactive=False, env=None) -> list[str]: ...
     def stop(self, name) -> list[str] | None: ...   # a command that ends what started under name
     async def stop_run(self, run) -> None: ...      # end what a crashed run left behind
 ```
 
 `wrap` returns the command that runs `command` inside. `room` says what the command may see: the
 `workspace`, the conversation's `home`, and `read_only` paths, all at the same paths inside and out.
-Only `agent=True` commands should receive credentials. The built-in sandboxes derive from
+Only `agent=True` commands should receive credentials. `env` holds variables the command needs, such as
+`OPENCODE_CONFIG`; it is passed only when a harness has some. The built-in sandboxes derive from
 `mickro_factory.sandbox.Isolated`, which turns a room into a `Spec` of mounts and environment, so a new
 backend only translates a `Spec` into a command line in `build()`.

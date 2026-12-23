@@ -19,6 +19,7 @@ from .harness import (
     _brief,
     answer_schema,
     parse_answer,
+    priced,
 )
 from .models import FAILED, TransientError, UsageLimitReached
 
@@ -57,7 +58,8 @@ class OpenCode:
     own. Turn `standalone` off to share OpenCode's background service instead: then its own settings
     are used too, and the configuration below is only part of the picture.
 
-    Files outside the workspace are readable in every mode, so `turn.readable` needs no permission.
+    In `safe` mode the agent may read and edit the workspace, read the directories in `turn.readable`,
+    and do what `permissions` allows; the rest is refused, or asked when a person is there.
     """
 
     model: str | None = None
@@ -73,15 +75,36 @@ class OpenCode:
     def _session(self, turn: Turn) -> str:
         return f"ses_{turn.session_id}"
 
+    def _asks(self, turn: Turn) -> bool:
+        """Whether an action nobody allowed needs approval. A recipe's read-only agent stays one in every mode."""
+        return turn.permissions == "safe" or self.agent == "plan"
+
     def _rules(self, turn: Turn) -> list[dict]:
-        """The permission rules of this turn: what the recipe allows, and what it does not."""
-        rules = [dict(rule) for rule in self.permissions]
-        if turn.permissions == "safe":
-            # What the recipe does not allow is refused, as it is for the other harnesses.
-            rules = [{"action": "*", "resource": "*", "effect": "ask"}, *rules]
-        rules.append({"action": "edit", "resource": "*", "effect": "allow"})  # as acceptEdits does
-        rules.append({"action": "read", "resource": "*.env", "effect": "ask"})  # OpenCode's own guard
-        return rules
+        """The permission rules of this turn. The last one that matches wins, so the recipe's come last."""
+        recipe = [dict(rule) for rule in self.permissions]
+        if not self._asks(turn):
+            return recipe  # OpenCode allows the rest by itself
+        rule = lambda action, resource, effect: {"action": action, "resource": resource, "effect": effect}
+        rules = [
+            rule("*", "*", "ask"),  # refused when nobody is there to answer
+            # What Claude Code allows without asking: reading the workspace, editing it, and subagents,
+            # which these rules bind as well.
+            *(rule(action, "*", "allow") for action in ("read", "glob", "grep", "subagent", "question")),
+            rule("read", "*.env", "ask"),  # OpenCode's own guard, which the rule above would lift
+            rule("read", "*.env.*", "ask"),
+            rule("read", "*.env.example", "allow"),
+            rule("edit", "*", "deny" if self.agent == "plan" else "allow"),
+        ]
+        if self.skills:
+            rules.append(rule("skill", "*", "allow"))
+        # Inputs and skills are outside the workspace: readable, but not to be changed. OpenCode
+        # compares real paths, which differ from ours where a directory is a link.
+        outside = [
+            path for given in (*turn.readable, *self.skills) for path in (Path(given).absolute(), Path(given).resolve())
+        ]
+        for path in dict.fromkeys(outside):
+            rules += [rule("external_directory", f"{path}/*", "allow"), rule("edit", f"{path}/*", "deny")]
+        return [*rules, *recipe]
 
     def _config(self, turn: Turn) -> dict:
         """The configuration of this turn: the recipe's, on top of OpenCode's own."""
@@ -100,13 +123,18 @@ class OpenCode:
         return turn.launcher.home() / path.relative_to(turn.launcher.room.home)
 
     def _environment(self, turn: Turn) -> dict[str, str]:
-        """OpenCode reads its configuration from a file, so the turn's own is pointed at."""
-        return {"OPENCODE_CONFIG": str(self._config_file(turn))}
+        """OpenCode reads its configuration from a file, so the turn's own is pointed at.
 
-    def _prompt(self, turn: Turn) -> str:
-        schema = answer_schema(turn)
-        answer = "Answer with one JSON object, and nothing else:\n" + json.dumps(schema, indent=2)
-        parts = [self.instructions, turn.prompt, answer] if self.instructions else [turn.prompt, answer]
+        It believes PWD over the directory it is started in, so without it the agent would work where
+        `fac` was started, not in its workspace.
+        """
+        return {"OPENCODE_CONFIG": str(self._config_file(turn)), "PWD": str(turn.cwd)}
+
+    def _prompt(self, turn: Turn, *, unattended: bool) -> str:
+        parts = [self.instructions, turn.prompt] if self.instructions else [turn.prompt]
+        if unattended:  # with a person, the turn ends when they leave the conversation
+            schema = json.dumps(answer_schema(turn), indent=2)
+            parts.append(f"When you are done, answer with one JSON object, and nothing else:\n{schema}")
         return "\n\n".join(parts)
 
     def _options(self, turn: Turn) -> list[str]:
@@ -116,7 +144,7 @@ class OpenCode:
             options += ["--model", self.model]
         if self.agent:
             options += ["--agent", self.agent]
-        if turn.permissions in ("auto", "unsafe"):
+        if not self._asks(turn):
             options.append("--auto")  # everything that is not denied is approved
         return [*options, *self.extra_args]
 
@@ -132,12 +160,13 @@ class OpenCode:
         return self._shell(turn, [self.executable, *self._options(turn)])
 
     def start_command(self, turn: Turn) -> list[str]:
-        prompt = self._prompt(turn)
+        prompt = self._prompt(turn, unattended=False)
         return self._shell(turn, [self.executable, *self._options(turn), "--prompt", prompt])
 
     async def run(self, turn: Turn) -> Reply:
-        command = [self.executable, "run", "--format", "json", *self._options(turn), "--", self._prompt(turn)]
-        texts: list[str] = []
+        prompt = self._prompt(turn, unattended=True)
+        command = [self.executable, "run", "--format", "json", *self._options(turn), "--", prompt]
+        last: dict[str, Any] = {"message": None, "texts": []}  # what the agent's last message says
         errors: list[str] = []
         spent = {"input": 0, "output": 0, "reasoning": 0, "read": 0, "write": 0, "cost": 0.0}
         report = lambda kind, text: turn.report(kind, text.replace(f"{turn.cwd}/", ""))
@@ -153,7 +182,9 @@ class OpenCode:
             if kind == "text":
                 text = str(part.get("text") or "").strip()
                 if text:
-                    texts.append(text)
+                    if part.get("messageID") != last["message"]:
+                        last.update(message=part.get("messageID"), texts=[])
+                    last["texts"].append(text)
                     if parse_answer(text, turn.outcomes) is None:
                         report("text", text)
             elif kind == "tool_use":
@@ -180,23 +211,22 @@ class OpenCode:
                 )
 
         result = await turn.launcher.run(command, timeout=turn.timeout, on_line=on_line, env=self._environment(turn))
-        detail = "\n".join(errors) or (result.stderr or "").strip()[-2000:] or (texts[-1][:2000] if texts else "")
-        answer = next((parsed for text in reversed(texts) if (parsed := parse_answer(text, turn.outcomes))), None)
-        if answer is None:
+        answer = parse_answer("\n".join(last["texts"]), turn.outcomes)
+        if result.code or (errors and answer is None):  # errors before an answer may be retries that worked
+            # Never the agent's own words: one that writes about rate limits has not hit one.
+            detail = "\n".join(errors) or result.stderr.strip()[-2000:] or f"exit code {result.code}"
             if _LIMIT_TEXT.search(detail):
                 raise UsageLimitReached(f"OpenCode: {detail}")
-            if result.code in _KILLED:
-                raise TransientError(f"opencode: {detail or f'exit code {result.code}'}")
-            if _TRANSIENT_TEXT.search(detail) or _OPENCODE_TRANSIENT.search(detail):
-                raise TransientError(f"opencode: {detail or f'exit code {result.code}'}")
-            if not texts:
+            if result.code in _KILLED or _TRANSIENT_TEXT.search(detail) or _OPENCODE_TRANSIENT.search(detail):
+                raise TransientError(f"opencode: {detail}")
+            if not last["texts"]:
                 raise RuntimeError(f"opencode exited with {result.code}: {detail}")
-            return Reply(FAILED, feedback=f"opencode: {detail or 'no structured result'}")
+            answer = {"status": FAILED, "feedback": f"opencode: {detail}"}
+        elif answer is None:
+            said = "\n".join(last["texts"])[-2000:]
+            answer = {"status": FAILED, "feedback": f"opencode: no structured result{': ' + said if said else ''}"}
         read = spent["input"] + spent["read"] + spent["write"]
         written = spent["output"] + spent["reasoning"]
-        money = {
-            "tokens_in": read,
-            "tokens_out": written,
-            "cost_usd": spent["cost"] or None,  # None: the price of this turn is unknown
-        }
-        return Reply(**answer, **money)
+        # No cost for tokens that were used: the price of this turn is unknown.
+        cost = spent["cost"] or priced(None, read, written)
+        return Reply(**answer, tokens_in=read, tokens_out=written, cost_usd=cost)

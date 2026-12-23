@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from mickro_factory import Antigravity, Claude, Codex, OpenCode, agent
+from mickro_factory import HARNESSES, Antigravity, Claude, Codex, OpenCode, agent
 from mickro_factory.agents import chosen
 
 PLUGIN = "src/mickro_factory/starters/sdlc/plugin"
@@ -39,7 +39,6 @@ def test_the_other_harnesses_get_the_skill_in_their_prompt():
     assert opencode.skills == [Path(PLUGIN) / "skills"]
     assert opencode.permissions == [
         {"action": "shell", "resource": "pytest *", "effect": "allow"},
-        {"action": "read", "resource": "*", "effect": "allow"},
         {"action": "skill", "resource": "*", "effect": "deny"},
         {"action": "skill", "resource": "tdd", "effect": "allow"},
     ]
@@ -58,10 +57,14 @@ def test_the_environment_says_which_harness_runs_the_agents(monkeypatch):
 
 def test_an_agent_without_a_skill_has_none_to_use():
     opencode = agent(harness="opencode", plugin=PLUGIN, allowed=["Read"])
-    assert opencode.permissions == [
-        {"action": "read", "resource": "*", "effect": "allow"},
-        {"action": "skill", "resource": "*", "effect": "deny"},
-    ]
+    assert opencode.permissions == [{"action": "skill", "resource": "*", "effect": "deny"}]
+
+
+@pytest.mark.parametrize("harness", HARNESSES)
+def test_a_skill_the_plugin_does_not_have_is_refused(harness):
+    """Otherwise the agent would work without it, and nobody would know."""
+    with pytest.raises(ValueError, match="No skill 'tddd'.*tdd"):
+        agent("tddd", harness=harness, plugin=PLUGIN)
 
 
 def test_an_unknown_harness_is_refused():

@@ -25,7 +25,8 @@ ENVIRONMENT = "MF_HARNESS"
 
 _FRONT = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
 
-# Claude Code's tool names, and what each harness calls them.
+# Claude Code's tool names, and what each harness calls them. OpenCode may read and edit the
+# workspace anyway; a rule for it here would lift the harness's guard on .env files.
 ANTIGRAVITY = {
     "Read": "read_file",
     "Write": "write_file",
@@ -34,13 +35,8 @@ ANTIGRAVITY = {
     "WebSearch": "read_url",
 }
 OPENCODE = {
-    "Read": "read",
-    "Grep": "grep",
-    "Glob": "glob",
     "WebSearch": "websearch",
     "WebFetch": "webfetch",
-    "Write": "edit",
-    "Edit": "edit",
 }
 
 
@@ -68,6 +64,8 @@ def agent(
     Codex cannot restrict the commands it runs, so its sandbox is what bounds it.
     """
     name = (harness or chosen()).strip().lower()
+    if skill and plugin and skill not in _skills(plugin):
+        raise ValueError(f"No skill {skill!r} in {plugin}. It has: {', '.join(_skills(plugin)) or 'none'}")
     tools = list(dict.fromkeys(allowed))
     if skill and "Skill" not in tools:
         tools.append("Skill")

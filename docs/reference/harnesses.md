@@ -116,9 +116,12 @@ A private server is started for every turn, which is what keeps this agent's con
 Turn `standalone` off to share OpenCode's background service instead: then its own settings are used
 too, and the configuration below is only part of the picture.
 
-In `safe` mode what the recipe does not allow is refused, as it is for the other harnesses; edits
-are free, as `acceptEdits` has them. In `auto` and `unsafe` mode `--auto` approves everything that
-is not denied.
+In `safe` mode an agent may read and edit its workspace, except for `.env` files, which it may not
+read; read its inputs and the skills it was given; and start subagents, which the same rules bind.
+The rest is refused unless `permissions` allows it. A rule of yours wins over these, so
+`{"action": "edit", "resource": "*", "effect": "deny"}` makes an agent that only reads. In `auto` and
+`unsafe` mode `--auto` approves everything that is not denied. `agent="plan"` keeps the rules of `safe`
+in every mode, and never edits.
 
 The skills are a directory on disk, so it must be readable where the agent runs: mount the plugin in
 a container, as the [SDLC recipe](../guides/sdlc.md) says.
