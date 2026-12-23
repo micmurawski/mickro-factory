@@ -24,6 +24,14 @@ factory = Flow(Code)
   yourself. They are added to the system prompt as "Use these skills when they apply: ...".
 - `hooks` takes Claude Code hook settings for this agent only, passed with `--settings`.
 
+Give one agent one skill. An agent that is told about four skills uses none of them well; the
+[starters](../guides/sdlc.md) give each of their agents the one skill its job needs, and may not use
+the others.
+
+OpenCode has skills of its own: it reads `.opencode/skills`, and `.claude/skills` and `.agents/skills`
+too. Point it at a directory of skills with `OpenCode(skills=["path/to/skills"])`, and the agent loads
+the ones that apply.
+
 The SDLC starter's [`plugin/`](../../src/mickro_factory/starters/sdlc/plugin) is a complete plugin; see
 [The SDLC recipe](sdlc.md). In a container, mount the plugin with `Docker(..., read_only=[PLUGIN])`, or
 put skills into a home directory that you pass as `home=` (it is copied into each conversation's
@@ -38,6 +46,7 @@ running, watching and resuming.
 ```sh
 fac skill install                       # for Claude Code, in ~/.claude/skills; later, updates every copy
 fac skill install --harness codex       # for Codex and Antigravity, which both read ~/.agents/skills
+fac skill install --harness opencode    # for OpenCode, in ~/.config/opencode/skills
 fac skill install --project             # in this project, to share it (./.claude/skills or ./.agents/skills)
 fac skill                               # which versions are installed, and whether they are out of date
 ```
@@ -46,9 +55,12 @@ fac skill                               # which versions are installed, and whet
 | --- | --- | --- |
 | `claude` | `~/.claude/skills/` | `./.claude/skills/` |
 | `codex`, `antigravity` | `~/.agents/skills/` | `./.agents/skills/` |
+| `opencode` | `~/.config/opencode/skills/` | `./.opencode/skills/` |
 
 Repeat `--harness` for more than one. Without it, `install` updates every copy it finds, or installs for
-Claude Code when there is none. Antigravity reads `~/.agents/skills` from version 1.5.16.
+Claude Code when there is none. Antigravity reads `~/.agents/skills` from version 1.5.16. OpenCode reads
+`~/.claude/skills` and `~/.agents/skills` as well, so a copy installed for another tool is found by
+OpenCode too.
 
 ```text
 mickro-factory 0.3.0, skill 0.3.0

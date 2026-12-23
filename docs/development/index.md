@@ -37,7 +37,8 @@ container tests run there.
 | `mickro_factory.engine` | The state of one run, and the scope each unit sees |
 | `mickro_factory.journal` | The append-only run history, and replay |
 | `mickro_factory.harness` | `Turn`, `Reply`, the `Harness` protocol, `Claude`, `Scripted` |
-| `mickro_factory.codex`, `mickro_factory.antigravity` | The `Codex` and `Antigravity` harnesses |
+| `mickro_factory.codex`, `mickro_factory.antigravity`, `mickro_factory.opencode` | The `Codex`, `Antigravity` and `OpenCode` harnesses |
+| `mickro_factory.agents` | `agent`, the same agent for whichever harness |
 | `mickro_factory.sandbox` | `Host`, `Docker`, `Podman`, `Seatbelt`, `Bubblewrap`, and the `Launcher` |
 | `mickro_factory.confine`, `mickro_factory.guard` | Helpers run as separate processes: the environment and HTTPS proxy of local sandboxes, and the guard that stops a run's processes with it |
 | `mickro_factory.process`, `mickro_factory.git` | Child processes, and the git operations for worktrees and merges |

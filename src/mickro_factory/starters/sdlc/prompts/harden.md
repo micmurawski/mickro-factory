@@ -1,5 +1,5 @@
-All tasks are merged. Make the change work as a whole. Use diagnosing-bugs for failures
-you do not understand, and verification-before-completion before you finish.
+All tasks are merged. Make the change work as a whole. Use the diagnosing-bugs skill for failures
+you do not understand.
 
 Run the checks, and fix what fails. Then read the whole change against SPEC.md and fix
 integration problems between tasks: mismatched names, duplicated helpers, missing glue,

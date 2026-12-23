@@ -83,6 +83,20 @@ def test_install_for_other_harnesses(tmp_path, monkeypatch, capsys):
     assert skill.skill_version(tmp_path / "project" / ".agents" / "skills" / "mickro-factory") == current
 
 
+def test_install_for_opencode(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    current = skill.skill_version(skill.SOURCE)
+
+    assert main(["skill", "install", "--harness", "opencode"]) == 0
+    assert capsys.readouterr().out.count("for opencode") == 1
+    assert skill.skill_version(tmp_path / ".config" / "opencode" / "skills" / "mickro-factory") == current
+
+    (tmp_path / "project").mkdir()
+    monkeypatch.chdir(tmp_path / "project")
+    assert main(["skill", "install", "--project", "--harness", "opencode"]) == 0
+    assert skill.skill_version(tmp_path / "project" / ".opencode" / "skills" / "mickro-factory") == current
+
+
 def test_check_validates_without_running(tmp_path, capsys):
     (tmp_path / "recipe.py").write_text(
         "from mickro_factory import Check, Flow, Step, Scripted, Reply\n"

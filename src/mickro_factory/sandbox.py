@@ -41,7 +41,14 @@ class Sandbox(Protocol):
         ...
 
     def wrap(
-        self, command: Sequence[str], room: Room, *, name: str, agent: bool, interactive: bool = False
+        self,
+        command: Sequence[str],
+        room: Room,
+        *,
+        name: str,
+        agent: bool,
+        interactive: bool = False,
+        env: Mapping[str, str] | None = None,
     ) -> list[str]:
         """The command that runs `command` inside. Only agents receive credentials."""
         ...
@@ -59,10 +66,12 @@ class Sandbox(Protocol):
 class Host:
     """No isolation."""
 
+    BUILDS_ENV: ClassVar[bool] = False  # the command keeps the environment of this process
+
     async def check(self) -> None:
         pass
 
-    def wrap(self, command, room, *, name, agent, interactive=False):
+    def wrap(self, command, room, *, name, agent, interactive=False, env=None):
         return list(command)
 
     def stop(self, name):
@@ -109,6 +118,7 @@ class Isolated:
     """
 
     HOME: ClassVar[str | None] = None
+    BUILDS_ENV: ClassVar[bool] = True  # the command gets the environment of the sandbox
     env_file: str | Path | None
     env: Mapping[str, str]
     home: str | Path | None
@@ -126,9 +136,9 @@ class Isolated:
     async def _check_tool(self) -> None:
         """Raise SandboxError if the tool that confines is missing or does not work here."""
 
-    def wrap(self, command, room, *, name, agent, interactive=False):
+    def wrap(self, command, room, *, name, agent, interactive=False, env=None):
         self._prepare_home(room.home)
-        return self.build(self.spec(command, room, name=name, agent=agent, interactive=interactive))
+        return self.build(self.spec(command, room, name=name, agent=agent, interactive=interactive, env=env))
 
     def build(self, spec: Spec) -> list[str]:
         raise NotImplementedError
@@ -139,7 +149,16 @@ class Isolated:
     async def stop_run(self, run):
         pass
 
-    def spec(self, command: Sequence[str], room: Room, *, name: str, agent: bool, interactive: bool) -> Spec:
+    def spec(
+        self,
+        command: Sequence[str],
+        room: Room,
+        *,
+        name: str,
+        agent: bool,
+        interactive: bool,
+        env: Mapping[str, str] | None = None,
+    ) -> Spec:
         home = Path(self.HOME) if self.HOME else room.home
         mounts = [Mount(room.workspace, room.workspace), Mount(room.home, home)]
         # The host runs git in this directory, so the sandbox must not choose its configuration.
@@ -151,6 +170,7 @@ class Isolated:
             **self._environment(home, interactive),
             "GIT_OPTIONAL_LOCKS": "0",
             **self.env,
+            **(env or {}),
         }
         credentials = Path(self.env_file).expanduser().resolve() if agent and self.env_file is not None else None
         return Spec(
@@ -373,7 +393,7 @@ class _Local(Isolated):
         super()._prepare_home(home)
         (home / "tmp").mkdir(exist_ok=True)
 
-    def wrap(self, command, room, *, name, agent, interactive=False):
+    def wrap(self, command, room, *, name, agent, interactive=False, env=None):
         room = Room(
             room.run,
             room.workspace.resolve(),
@@ -381,7 +401,7 @@ class _Local(Isolated):
             tuple(path.resolve() for path in room.read_only),
         )
         self._prepare_home(room.home)
-        spec = self.spec(command, room, name=name, agent=agent, interactive=interactive)
+        spec = self.spec(command, room, name=name, agent=agent, interactive=interactive, env=env)
         settings = {"env": dict(spec.env), "env_file": str(spec.env_file) if spec.env_file else None}
         settings["allow"] = self._hosts
         return [sys.executable, "-I", "-S", str(_CONFINE), json.dumps(settings), *self.build(spec)]
@@ -598,10 +618,18 @@ class Launcher:
         return Path(getattr(self.sandbox, "HOME", None) or self.room.home)
 
     async def run(
-        self, command: Sequence[str], *, stdin: str = "", timeout: float | None = None, on_line: OnLine | None = None
+        self,
+        command: Sequence[str],
+        *,
+        stdin: str = "",
+        timeout: float | None = None,
+        on_line: OnLine | None = None,
+        env: Mapping[str, str] | None = None,
     ) -> Completed:
         name = f"mickro-factory-{uuid4().hex[:12]}"
-        wrapped = self.sandbox.wrap(command, self.room, name=name, agent=self.agent)
+        # Only when there is one: a sandbox of your own may not know `env`.
+        extra = {"env": env} if env else {}
+        wrapped = self.sandbox.wrap(command, self.room, name=name, agent=self.agent, **extra)
         # Killing the docker client leaves its container running, hence `stop`.
         return await run_process(
             wrapped,
@@ -611,4 +639,5 @@ class Launcher:
             on_line=on_line,
             leash=self.leash,
             stop=self.sandbox.stop(name),
+            env=None if getattr(self.sandbox, "BUILDS_ENV", False) else env,  # the sandbox gives the command its own
         )

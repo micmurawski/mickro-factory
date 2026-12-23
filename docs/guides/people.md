@@ -57,7 +57,7 @@ factory = Flow(Interview >> Plan)
 When you leave the conversation and every declared output exists, at least one of them written since
 the step began, the step is `done`. Otherwise you are asked what to do: `a` accept the result as it
 is, `b` block, `c` continue the conversation, `v` view the files, or `q` decide later. Interactive
-steps work with `Claude`, `Codex` and `Antigravity`.
+steps work with `Claude`, `Codex`, `Antigravity` and `OpenCode`.
 
 ## Answer from any terminal
 

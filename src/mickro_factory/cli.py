@@ -373,8 +373,9 @@ def _new(args: argparse.Namespace) -> int:
     print(f"  1. Read {shown}/README.md, then set your commands at the top of {settings}/factory.py.")
     prompts = f"; each step's prompt is a file in {settings}/prompts/" if Path(settings, "prompts").is_dir() else ""
     print(f"  2. Keep, change or remove stages{prompts}.")
-    print(f"  3. fac check {recipe.as_posix()}")
-    print(f"  4. fac run {recipe.as_posix()} --budget 30")
+    print("  3. To run the agents with another tool, set HARNESS at the top of that file.")
+    print(f"  4. fac check {recipe.as_posix()}")
+    print(f"  5. fac run {recipe.as_posix()} --budget 30")
     return 0
 
 

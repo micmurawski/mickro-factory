@@ -27,9 +27,9 @@ Run it in the repository you want to change. It calls Claude many times; set a b
 | --- | --- | --- | --- |
 | interview | An agent interviews you, using the `grilling` skill, until no decision is open. | answer in a window | `REQUIREMENTS.md` |
 | spec | A spec, read by a fresh reviewer (up to 3 rounds). | answer open questions, approve | `SPEC.md` |
-| plan | Tasks as vertical slices, checked by an analyst (up to 3 rounds). | approve | `tasks/` (`tasks.md`, `task-*.md`) |
+| plan | Tasks as vertical slices, with the `codebase-design` skill, checked by an analyst (up to 3 rounds). | approve | `tasks/` (`tasks.md`, `task-*.md`) |
 | tasks | Each task: code test first, every check, a review, merge; in its own worktree. | help if tasks don't finish | |
-| hardening | The whole change: every check, then a review of the whole branch (up to 3 rounds). | | |
+| hardening | The whole change: every check, a verification, then a review of the whole branch (up to 3 rounds). | | |
 | pull request | A pull request description and changelog entry. | approve to merge | `PR.md`, `CHANGELOG.md` |
 | release | A release plan with a rollout and rollback. | fill in the TODOs, approve | `RELEASE.md` |
 | deploy, monitor | Placeholders (`Pass`) for your environment. | | |
@@ -52,11 +52,14 @@ Run `fac new` (or copy the folder) and change the section marked `Your environme
 TESTS = "pytest -q"
 LINT = "ruff check ."
 COMMANDS = ["Bash(pytest *)", "Bash(ruff *)"]  # what builders may run, besides reading and editing
+HARNESS = os.environ.get("MF_HARNESS", "claude")  # claude, codex, antigravity or opencode
 ```
 
 - `Tests` and `Lint` judge every task and the whole change again; together they are the `verify`
   command of each merge.
 - `COMMANDS` are the commands builders may run. Reviewers only read.
+- `HARNESS` says which tool runs the agents: Claude Code, Codex, Antigravity or OpenCode. The
+  `MF_HARNESS` environment variable says it too, so you can change it without touching the recipe.
 - Each task runs with `concurrency=3`; change it in `Built`.
 
 To change what an agent is told, edit its file in `prompts/`; the recipe reads them with
@@ -87,4 +90,16 @@ Its agents use skills by Matt Pocock (`grilling`, `tdd`, `codebase-design`, `dia
 [`plugin/`](../../src/mickro_factory/starters/sdlc/plugin), which each agent loads, so you install nothing.
 [`SOURCES.md`](../../src/mickro_factory/starters/sdlc/plugin/SOURCES.md) lists their exact sources and licences.
 
-With Docker, also mount the plugin: `Docker(..., read_only=[PLUGIN])`.
+Each agent gets one skill, the one its job needs, and may not use the others: the planner designs,
+the builder writes tests first, the hardener debugs, the reviewers review. An agent told about four
+skills uses none of them well.
+
+With Docker, also mount the plugin: `Docker(..., read_only=[PLUGIN])`. OpenCode reads the skills from
+the same directory, so it needs the plugin there as well.
+
+## Another harness
+
+The starter does not insist on Claude Code. `HARNESS` at the top of `factory.py` says which tool runs
+the agents: `claude`, `codex`, `antigravity` or `opencode`. Claude Code and OpenCode read the skill
+from the plugin; the other harnesses get the skill's text in the agent's prompt, and the commands it
+may run as the permissions their tool understands. See [other agents](other-agents.md#one-agent-whichever-harness).
