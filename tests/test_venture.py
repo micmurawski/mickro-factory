@@ -196,6 +196,16 @@ def test_recipe_is_wired_and_every_prompt_is_used_and_filled(monkeypatch):
         assert not re.search(r"\{[a-z_]+\}", step.prompt), step.name
 
 
+def test_the_suggested_budget_leaves_room_for_the_report(monkeypatch, tmp_path, capsys):
+    """Reaching the run's budget ends it without a report, so exploration must stop well before."""
+    from mickro_factory.cli import main
+
+    monkeypatch.chdir(tmp_path)
+    assert main(["new", "--starter", "venture"]) == 0
+    budget = int(re.search(r"fac run factory/factory.py --budget (\d+)", capsys.readouterr().out)[1])
+    assert budget >= load(monkeypatch).LIMIT_USD * 1.2
+
+
 def test_agents_have_one_skill_and_only_founders_run_any_command(monkeypatch):
     recipe = load(monkeypatch)
     agents = [unit for unit in recipe.factory.walk() if isinstance(getattr(unit, "harness", None), Claude)]
