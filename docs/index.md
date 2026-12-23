@@ -51,6 +51,7 @@ The [concepts](concepts.md) page defines every concept.
 - [Give agents skills](guides/skills.md)
 - [The SDLC recipe](guides/sdlc.md)
 - [The research recipe](guides/research.md)
+- [The venture recipe](guides/venture.md)
 - [Test recipes without agents](guides/testing.md)
 
 **Reference**
@@ -66,3 +67,4 @@ The [concepts](concepts.md) page defines every concept.
 - [Examples](examples/index.md)
 - [Contributing](development/index.md), [releases](development/releases.md) and
   [these docs](development/documentation.md)
+- Ideas, not implemented: [what the venture recipe could become](development/ideas/venture.md)
