@@ -170,7 +170,9 @@ Use `Merge` as the reviewer of a task's work, `Build * Merge()`, so the agent fi
 One task merges at a time:
 
 1. The task's changes are committed in its worktree. Unresolved conflict markers, or a nested git
-   repository, send the work back (`revise`).
+   repository, send the work back (`revise`). A submodule the base commit records is not a nested
+   repository: a test command may check it out. Git never looks inside it, and it keeps the commit
+   the base records.
 2. Newer work on the integration branch is merged into the task first, so conflicts are fixed in the
    task's worktree. A conflict sends the task back to its agent with the files to resolve.
 3. `verify`, if given, runs on the combined code. If it fails, the agent gets the output.
