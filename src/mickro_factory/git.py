@@ -23,7 +23,9 @@ class NestedRepository(GitError):
 
 async def _git(cwd: Path, *args: str, ok: tuple[int, ...] = (0,)) -> Completed:
     # Hooks may be files in the workspace (husky, pre-commit), which an agent can edit.
+    # Submodules are never looked into: their config, which an agent can edit, may name programs too.
     safe = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "gc.auto=0"]
+    safe += ["-c", "diff.ignoreSubmodules=all", "-c", "submodule.recurse=false"]
     result = await run_to_end(["git", *safe, *args], cwd=cwd, lock=run_lock.get())
     if result.code not in ok:
         raise GitError(f"git {' '.join(args)}: {(result.stderr or result.stdout).strip()}")
@@ -68,15 +70,27 @@ async def add_worktree(source: Path, path: Path, branch: str) -> None:
     ready.touch()
 
 
-def _nested_repositories(cwd: Path) -> list[str]:
+def _nested_repositories(cwd: Path, submodules: frozenset[str] = frozenset()) -> list[str]:
     found = []
     for directory, folders, files in os.walk(cwd):
-        if Path(directory) != cwd and ".git" in (*folders, *files):
-            found.append(str(Path(directory).relative_to(cwd)))
+        relative = str(Path(directory).relative_to(cwd))
+        if relative in submodules:
+            folders.clear()
+        elif Path(directory) != cwd and ".git" in (*folders, *files):
+            found.append(relative)
             folders.clear()
         elif ".git" in folders:
             folders.remove(".git")
     return found
+
+
+async def _submodules(cwd: Path) -> frozenset[str]:
+    """Paths HEAD records as submodules (gitlinks), such as a test fixture checked out with
+    `git submodule update --init`. They keep the commit HEAD records: commit_all never stages them."""
+    listed = (await _git(cwd, "ls-tree", "-r", "-z", "HEAD", ok=(0, 128))).stdout
+    return frozenset(
+        entry.split("\t", 1)[1] for entry in listed.split("\0") if entry.startswith("160000 ") and "\t" in entry
+    )
 
 
 async def unlock(cwd: Path) -> None:
@@ -102,9 +116,10 @@ async def set_aside(cwd: Path, name: str) -> bool:
 
 async def commit_all(cwd: Path, message: str) -> None:
     # Git reads a nested repository's own config, which can name programs to run here.
-    if nested := _nested_repositories(cwd):
+    submodules = await _submodules(cwd)
+    if nested := _nested_repositories(cwd, submodules):
         raise NestedRepository(f"Remove the nested git repositories: {', '.join(nested)}")
-    await _git(cwd, "add", "-A")
+    await _git(cwd, "add", "-A", "--", ".", *(f":(exclude,literal){path}" for path in sorted(submodules)))
     merging = (await _git(cwd, "rev-parse", "--verify", "--quiet", "MERGE_HEAD", ok=(0, 1))).code == 0
     changed = (await _git(cwd, "diff", "--cached", "--quiet", ok=(0, 1))).code == 1
     if merging or changed:
