@@ -2,7 +2,7 @@
 name: mickro-factory
 description: Install the mickro-factory CLI (`fac`) and author recipes, the Python files that wire AI agents, checks and people into a software factory, starting from a bundled starter: SDLC, SDLC with GitHub review in the loop, one pull request per task, or deep research. Use when someone wants to install mickro-factory or fac, set up a software factory or agent pipeline for a project, have a team review and approve agents' work in GitHub pull requests, build a deep-research pipeline (fan-out explorers with an adversarial critic), write or change a recipe or factory.py, wire Step, Check, Human, Merge or each into a Flow, or run, resume and watch a factory.
 metadata:
-  version: 0.3.8
+  version: 0.3.9
 ---
 
 # mickro-factory
@@ -11,7 +11,7 @@ mickro-factory turns a Python expression into a software factory: agents do the 
 people approve it, and work that isn't good enough goes back. A **recipe** is a Python file that defines
 one `Flow`; `fac` runs it.
 
-This skill matches mickro-factory 0.3.8 (see `version` above). If `fac --version` reports another
+This skill matches mickro-factory 0.3.9 (see `version` above). If `fac --version` reports another
 version, run `fac skill install` to update every installed copy of the skill. `--harness claude`, `codex` or
 `antigravity` installs it for that tool.
 
