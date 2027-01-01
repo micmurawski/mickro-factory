@@ -20,8 +20,8 @@ from mickro_factory import (
     each,
     task_problems,
 )
-from mickro_factory.journal import Journal
 from mickro_factory.git import commit_all
+from mickro_factory.journal import Journal
 from mickro_factory.status import load
 from mickro_factory.tasks import Task
 
