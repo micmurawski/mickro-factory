@@ -24,6 +24,10 @@ _EXECUTABLE_CONFIG = re.compile(
     r"merge\.(.+)\.driver|diff\.(.+)\.(?:command|textconv))$",
     re.IGNORECASE,
 )
+_EXECUTABLE_CONFIG_GIT_REGEX = (
+    r"^filter\..*\.(clean|smudge|process|required)$|"
+    r"^merge\..*\.driver$|^diff\..*\.(command|textconv)$"
+)
 
 
 def safe_git_options(cwd: Path) -> list[str]:
@@ -34,7 +38,7 @@ def safe_git_options(cwd: Path) -> list[str]:
     but blank every configured driver for this invocation.
     """
     configured = subprocess.run(
-        ["git", "config", "--name-only", "--get-regexp", _EXECUTABLE_CONFIG.pattern],
+        ["git", "config", "--name-only", "--get-regexp", _EXECUTABLE_CONFIG_GIT_REGEX],
         cwd=cwd,
         check=False,
         capture_output=True,
