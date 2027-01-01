@@ -1,4 +1,6 @@
+import asyncio
 import json
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -18,6 +20,7 @@ from mickro_factory import (
     each,
     task_problems,
 )
+from mickro_factory.git import commit_all
 from mickro_factory.journal import Journal
 from mickro_factory.status import load
 from mickro_factory.tasks import Task
@@ -385,6 +388,19 @@ def test_dependency_order(go):
 
 def git(path, *args):
     return subprocess.run(["git", *args], cwd=path, check=True, capture_output=True, text=True).stdout
+
+
+def test_host_git_does_not_run_an_attribute_selected_clean_filter(repo, tmp_path):
+    marker = tmp_path / "filter-ran"
+    command = f"touch {shlex.quote(str(marker))}; cat"
+    git(repo, "config", "filter.Hostile.clean", command)
+    (repo / ".gitattributes").write_text("*.txt filter=Hostile\n")
+    (repo / "payload.txt").write_text("ordinary content\n")
+
+    asyncio.run(commit_all(repo, "save agent files"))
+
+    assert not marker.exists()
+    assert git(repo, "show", "HEAD:payload.txt") == "ordinary content\n"
 
 
 def test_worktrees_conflict_is_fixed_by_worker_and_dependents_see_merged_code(go, repo):

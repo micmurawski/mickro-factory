@@ -375,7 +375,8 @@ def _new(args: argparse.Namespace) -> int:
     print(f"  2. Keep, change or remove stages{prompts}.")
     print("  3. To run the agents with another tool, set HARNESS at the top of that file.")
     print(f"  4. fac check {recipe.as_posix()}")
-    print(f"  5. fac run {recipe.as_posix()} --budget 30")
+    budget = re.search(r"--budget \d+", recipe.read_text(encoding="utf-8"))  # the one its docstring suggests
+    print(f"  5. fac run {recipe.as_posix()} {budget[0] if budget else '--budget 30'}")
     return 0
 
 

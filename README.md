@@ -393,7 +393,29 @@ factory = Flow(line >> Reported, *(Direct - "enough" >> Reported for Direct, _, 
 
 A recipe is Python, so a loop can build as many layers as you set in `LAYERS`.
 
-### 13. Reusable prompts
+### 13. R&D within a budget
+
+The [venture starter](src/mickro_factory/starters/venture) improves a solution whose quality you can
+measure. It funds directions in rounds, like startups: six get one experiment, the best three get two
+more, and the winner is merged only if it also beats your baseline on data no agent has seen. The
+others are defunded, not deleted: their work stays on a branch, and their lessons in the result.
+
+```sh
+fac new factory --starter venture
+fac run factory/factory.py --id faster --budget 70
+```
+
+Agents do the research, and Python decides who is funded, from scores made in a sandbox:
+
+```python
+WIDTH = (6, 3)  # directions in each round
+DEPTH = (1, 2)  # experiments each of them gets in that round
+```
+
+It needs an evaluator and a holdout before the first run;
+[its README](src/mickro_factory/starters/venture/README.md) says how to prepare them.
+
+### 14. Reusable prompts
 
 ```python
 from mickro_factory import Claude, Flow, PromptTemplate, Step
@@ -424,7 +446,7 @@ Review = Step("spec-review", Claude(), prompts.spec_review)  # prompts/spec-revi
 
 A missing file is an error when the recipe loads, with the list of prompts it found.
 
-### 14. Try it without agents
+### 15. Try it without agents
 
 `Scripted` stands in for an agent, so you can try a factory without Claude and without cost, in tests
 for example:
