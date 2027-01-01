@@ -52,26 +52,40 @@ def safe_git_options(cwd: Path) -> list[str]:
                 names.add(("diff", match.group(3)))
 
     options = [
-        "-c", "core.hooksPath=/dev/null",
-        "-c", "core.fsmonitor=false",
-        "-c", "gc.auto=0",
-        "-c", "diff.external=",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "diff.external=",
     ]
     for kind, name in sorted(names):
         if kind == "filter":
-            options.extend((
-                "-c", f"filter.{name}.clean=",
-                "-c", f"filter.{name}.smudge=",
-                "-c", f"filter.{name}.process=",
-                "-c", f"filter.{name}.required=false",
-            ))
+            options.extend(
+                (
+                    "-c",
+                    f"filter.{name}.clean=",
+                    "-c",
+                    f"filter.{name}.smudge=",
+                    "-c",
+                    f"filter.{name}.process=",
+                    "-c",
+                    f"filter.{name}.required=false",
+                )
+            )
         elif kind == "merge":
             options.extend(("-c", f"merge.{name}.driver="))
         else:
-            options.extend((
-                "-c", f"diff.{name}.command=",
-                "-c", f"diff.{name}.textconv=",
-            ))
+            options.extend(
+                (
+                    "-c",
+                    f"diff.{name}.command=",
+                    "-c",
+                    f"diff.{name}.textconv=",
+                )
+            )
     return options
 
 
