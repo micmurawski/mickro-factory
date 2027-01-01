@@ -11,11 +11,11 @@ fac resume --permissions auto               # change the mode of a run you stopp
 
 From Python: `factory.run(permissions="auto")`.
 
-| Mode | An action the recipe does not allow | Claude | Codex | Antigravity |
-| --- | --- | --- | --- | --- |
-| `safe` (default) | asks you, or is refused when unattended | the recipe's `permission_mode` | the recipe's `sandbox` | the recipe's `mode` |
-| `auto` | is reviewed automatically: routine work runs, risky actions are stopped | `auto` | `on-request` approvals, answered by `auto_review` | `auto` |
-| `unsafe` | runs | `bypassPermissions` | `danger-full-access`, never asks | `--dangerously-skip-permissions` |
+| Mode | An action the recipe does not allow | Claude | Codex | Antigravity | OpenCode |
+| --- | --- | --- | --- | --- | --- |
+| `safe` (default) | asks you, or is refused when unattended | the recipe's `permission_mode` | the recipe's `sandbox` | the recipe's `mode` | the recipe's `permissions` |
+| `auto` | is reviewed automatically: routine work runs, risky actions are stopped | `auto` | `on-request` approvals, answered by `auto_review` | `auto` | `--auto` |
+| `unsafe` | runs | `bypassPermissions` | `danger-full-access`, never asks | `--dangerously-skip-permissions` | `--auto`, nothing is denied |
 
 - **Prefer `auto`.** The review is a model's judgement, not a wall: it can be wrong in both directions,
   and it may still ask you in a conversation.
@@ -23,7 +23,7 @@ From Python: `factory.run(permissions="auto")`.
   machine as you, and `fac` prints a note saying so. An isolated worktree does not prevent that.
 - **Reviewers get the mode too.** A step that is only asked to read can then run commands that write.
   To keep an agent read-only in every mode, use `Claude(permission_mode="plan")`,
-  `Codex(sandbox="read-only")` or `Antigravity(mode="plan")`.
+  `Codex(sandbox="read-only")`, `Antigravity(mode="plan")` or `OpenCode(agent="plan")`.
 - **Finished conversations keep their mode.** After `fac resume --permissions`, new turns and a
   conversation still waiting for you use the new mode; a chat about a step that already finished uses
   the mode it ran with.

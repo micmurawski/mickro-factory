@@ -43,7 +43,7 @@ Step(
 
 | Option | Meaning |
 | --- | --- |
-| `harness` | Who does the work: `Claude(...)`, `Codex(...)`, `Antigravity(...)` or `Scripted(...)`. |
+| `harness` | Who does the work: `Claude(...)`, `Codex(...)`, `Antigravity(...)`, `OpenCode(...)` or `Scripted(...)`. |
 | `prompt` | Plain text. Use [`PromptTemplate`](#reusable-prompts) to fill in values, or [`Prompts`](#prompts-in-markdown-files) for files. |
 | `inputs` | Names of artifacts the agent receives: run inputs, or outputs of earlier steps. |
 | `outputs` | `{name: "FILE"}` or `{name: JsonFile(...)}`: files the agent must write, relative to the workspace. |

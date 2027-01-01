@@ -138,3 +138,5 @@ default), and `home=` and `read_only=` as for Docker. Every option is in the
   so use `Codex(sandbox="danger-full-access")`.
 - **Antigravity** has no documented way to log in from a file or variable, except Google Cloud
   credentials. The image in `docker/` has only Claude Code.
+- **OpenCode** must be installed in the image, with its login in the `env_file`. A turn runs on a
+  private server, so the image needs what that server needs, and the workspace must be writable.

@@ -6,7 +6,7 @@ import inspect
 import json
 import re
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
@@ -98,15 +98,38 @@ def answer_schema(turn: Turn) -> dict:
     }
 
 
-def parse_answer(text: str) -> dict | None:
-    """The final answer, if `text` is one."""
+def parse_answer(text: str, outcomes: Sequence[str] = ()) -> dict | None:
+    """The final answer, if `text` is one: the last JSON object in it, with a status it may return.
+
+    With `outcomes`, an answer with another status is not an answer: the agent may only end a turn
+    with one of them.
+    """
+    objects = list(_objects(text))
+    if not objects:
+        return None
     try:
-        answer = json.loads(text)
-    except (json.JSONDecodeError, TypeError):
+        answer = json.loads(objects[-1])
+    except json.JSONDecodeError:
         return None
     if not isinstance(answer, dict) or not isinstance(answer.get("status"), str):
         return None
+    if outcomes and answer["status"] not in outcomes:
+        return None
     return {key: str(answer.get(key) or "") for key in ("status", "feedback", "summary")}
+
+
+def _objects(text: str) -> Iterator[str]:
+    """Every JSON object in the text, in the order they appear."""
+    decoder = json.JSONDecoder()
+    index = text.find("{")
+    while index >= 0:
+        try:
+            _, end = decoder.raw_decode(text, index)
+        except json.JSONDecodeError:
+            index = text.find("{", index + 1)
+            continue
+        yield text[index:end]
+        index = text.find("{", end)
 
 
 def _conversation_file(turn: Turn, harness: str) -> Path:
@@ -133,7 +156,7 @@ def forget_conversation(turn: Turn, harness: str) -> None:
 def _brief(tool: str, arguments: Any) -> str:
     """A tool call on one line: its most telling argument, or all of them."""
     if isinstance(arguments, dict):
-        for key in ("command", "CommandLine", "file_path", "pattern", "url", "query", "skill", "description"):
+        for key in ("command", "CommandLine", "file_path", "path", "pattern", "url", "query", "skill", "description"):
             if isinstance(arguments.get(key), str):
                 return f"{tool}  {arguments[key]}"
     return f"{tool}  {json.dumps(arguments, ensure_ascii=False)}" if arguments else tool
@@ -168,6 +191,7 @@ class Claude:
     hooks: dict | None = None
     permission_mode: str = "acceptEdits"
     allowed_tools: Sequence[str] = ()
+    disallowed_tools: Sequence[str] = ()
     extra_args: Sequence[str] = ()
     executable: str = "claude"
 
@@ -191,6 +215,8 @@ class Claude:
         allowed = [*self.allowed_tools, *(f"Read(/{path}/**)" for path in turn.readable)]
         if allowed:
             args.append("--allowedTools=" + ",".join(allowed))
+        if self.disallowed_tools:
+            args.append("--disallowedTools=" + ",".join(self.disallowed_tools))
         return [*args, *self.extra_args]
 
     def _turn_options(self, turn: Turn) -> list[str]:

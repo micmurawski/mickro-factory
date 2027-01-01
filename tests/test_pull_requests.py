@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from conftest import Agent
 
-from mickro_factory import Flow, Reply, Scripted, Step, TaskFile
+from mickro_factory import Codex, Flow, Reply, Scripted, Step, TaskFile
 
 STARTERS = Path(__file__).resolve().parents[1] / "src" / "mickro_factory" / "starters"
 
@@ -332,3 +332,11 @@ def test_the_sdlc_puts_every_stage_through_a_pull_request(land, repo, go, monkey
     published = sh(land.origin, "git", "ls-tree", "-r", "--name-only", "main").splitlines()
     assert {name for name, _ in files.values()} <= set(published)
     assert not [name for name in published if name.startswith(".factory")]
+
+
+def test_the_harness_can_be_another_one(monkeypatch):
+    monkeypatch.setenv("MF_HARNESS", "codex")
+    recipe = runpy.run_path(str(STARTERS / "pull-requests" / "factory.py"))
+    harnesses = [unit.harness for unit in recipe["factory"].walk() if getattr(unit, "harness", None)]
+    assert harnesses and all(isinstance(harness, Codex) for harness in harnesses)
+    assert recipe["HARNESS"] == "codex"

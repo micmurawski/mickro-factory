@@ -41,17 +41,26 @@ At the top of `factory.py`:
 - `LAYERS` is the most layers; `WIDTH` the most questions in each.
 - `SOURCES` is how many distinct URLs each explorer's notes must cite.
 - `CONCURRENCY` is how many explorers run at once.
-- `critic` is the harness of the challenge and audit. One from another model family shares fewer
-  blind spots with the explorers; any harness that can search the web works.
+- `HARNESS` is the tool that runs the agents: `claude`, `codex`, `antigravity` or `opencode`. The
+  `MF_HARNESS` environment variable says it too.
+- `critic` is the agent of the challenge and audit. One from another model family shares fewer
+  blind spots with the explorers; any harness that can search the web works. To give it another
+  harness, write it out: `critic = agent("challenging", harness="codex", plugin=PLUGIN,
+  allowed=READS + WEB)`.
 
 Change what an agent is told by editing its file in `prompts/`. To research a local corpus instead of
 the web, put the documents in the repository and tell the explorers in `prompts/explore.md`.
 
 ## Skills
 
-Agents load the skills in `plugin/` with `--plugin-dir`, so nothing is installed on your machine.
+Each agent gets one skill, the one its job needs, and may not use the others. An agent told about four
+skills uses none of them well.
+
+Claude Code loads the skills in `plugin/` with `--plugin-dir`, so nothing is installed on your
+machine. OpenCode reads them from the same directory, so it needs the plugin there too. The other
+harnesses have no plugin: they get the skill's text in the agent's prompt instead.
 
 | Skill | Used by |
 | --- | --- |
-| `sourcing`: search, judge and record sources | every agent |
+| `sourcing`: search, judge and record sources | scope, direct, explore, report |
 | `challenging`: check claims against their sources and argue the opposite | challenge, audit |

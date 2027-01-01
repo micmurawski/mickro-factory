@@ -7,8 +7,8 @@ people discuss and approve on GitHub; a task that depends on another starts once
 fac run factory/factory.py --id shop --budget 20
 ```
 
-It needs the GitHub CLI, logged in (`gh auth login`), and a remote named `origin`. It calls Claude many
-times, so keep a budget.
+It needs the GitHub CLI, logged in (`gh auth login`), and a remote named `origin`. It calls the agents
+many times, so keep a budget.
 
 ## Working with the agents
 
@@ -31,7 +31,8 @@ times, so keep a budget.
 
 ## Make it yours
 
-- `factory.py`: `TESTS`, `COMMANDS`, the prompts, and `Release`, a placeholder.
+- `factory.py`: `TESTS`, `COMMANDS`, `HARNESS` (the tool that runs the agents: `claude`, `codex`,
+  `antigravity` or `opencode`), the prompts, and `Release`, a placeholder.
 - `pull_requests.py`: the branch to merge into, how to merge, whom to ask for review, and how long to wait.
   Its `land(work, "name")` puts any `Step` or loop through a pull request, in any factory. One step in `work`
   needs `outputs={"proposal": PROPOSAL}` and `PROPOSE` in its prompt.

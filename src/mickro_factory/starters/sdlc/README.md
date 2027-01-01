@@ -7,7 +7,7 @@ fac run factory/factory.py --id shop --budget 30
 ```
 
 `fac new` copies this folder into your project as `factory/`; run the command above from the
-project's root. It calls Claude many times, so keep a budget.
+project's root. It calls the agents many times, so keep a budget.
 
 | Stage | What happens | You | Writes |
 | --- | --- | --- | --- |
@@ -15,7 +15,7 @@ project's root. It calls Claude many times, so keep a budget.
 | spec | written, then read by a fresh reviewer | approve | `SPEC.md` |
 | plan | split into tasks, checked by an analyst | approve | `tasks/` (`tasks.md`, `task-*.md`) |
 | tasks | each task coded test first, checked, reviewed and merged, in its own worktree | help if one fails | code |
-| harden | the whole change: checks and a review | | |
+| harden | the whole change: checks and a review that verifies them | | |
 | pull request | description and changelog | approve | `PR.md`, `CHANGELOG.md` |
 | release | a release plan | fill in the TODOs | `RELEASE.md` |
 | deploy, monitor | placeholders for your environment | | |
@@ -37,22 +37,30 @@ At the top of `factory.py`:
 
 - `TESTS` and `LINT` are the commands that judge the work, in each task and on the whole change.
 - `COMMANDS` are what builders may run, besides reading and editing files.
+- `HARNESS` is the tool that runs the agents: `claude`, `codex`, `antigravity` or `opencode`. The
+  `MF_HARNESS` environment variable says it too, so you can change it without touching the recipe.
 - `Deploy` and `Monitor` are `Pass` placeholders. Replace each with a `Step`, a `Check` or a
   nested `Flow`, and the rest of the line stays the same.
 
 ## Skills
 
-Agents load the skills in `plugin/` with `--plugin-dir`, so nothing is installed on your
-machine. With Docker, mount the plugin too: `Docker(..., read_only=[PLUGIN])`.
+Each agent gets one skill, the one its job needs, and may not use the others: an agent told about
+four skills uses none of them well.
+
+Claude Code loads the skills in `plugin/` with `--plugin-dir`, so nothing is installed on your
+machine. With Docker, mount the plugin too: `Docker(..., read_only=[PLUGIN])`: OpenCode reads the
+skills from the same directory, so it needs the plugin there as well. The other harnesses have no
+plugin: they get the skill's text in the agent's prompt instead.
 
 | Skill | Used by | Author |
 | --- | --- | --- |
 | `grilling` | interview | Matt Pocock |
-| `tdd`, `codebase-design` | code | Matt Pocock |
-| `diagnosing-bugs` | code, harden | Matt Pocock |
-| `code-review` | branch review | Matt Pocock |
+| `codebase-design` | plan | Matt Pocock |
+| `tdd` | code | Matt Pocock |
+| `diagnosing-bugs` | harden | Matt Pocock |
+| `code-review` | task review | Matt Pocock |
+| `verification-before-completion` | branch review | Jesse Vincent (superpowers) |
 | `pr` | pull request | Matt Pocock |
-| `verification-before-completion` | code, harden | Jesse Vincent (superpowers) |
 | `shipping-and-launch` | release plan | Addy Osmani |
 
 [`plugin/SOURCES.md`](plugin/SOURCES.md) lists the exact sources and their MIT licenses.

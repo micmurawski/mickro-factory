@@ -3,14 +3,16 @@
 fac run factory/factory.py --id shop --budget 30
 """
 
+import os
 from pathlib import Path
 
-from mickro_factory import Check, Claude, Flow, Human, Merge, Pass, Prompts, Step, Task, TaskFile, each
+from mickro_factory import Check, Flow, Human, Merge, Pass, Prompts, Step, Task, TaskFile, agent, each
 
 # Your environment ------------------------------------------------------------------------
 TESTS = "pytest -q"
 LINT = "ruff check ."
 COMMANDS = ["Bash(pytest *)", "Bash(ruff *)"]  # what builders may run, besides reading and editing
+HARNESS = os.environ.get("MF_HARNESS", "claude")  # claude, codex, antigravity or opencode
 
 Deploy = Pass("deploy", "deploy to staging, run smoke tests, then to production behind a flag")
 Monitor = Pass("monitor", "watch errors and latency against the baseline; roll back on a regression")
@@ -19,20 +21,28 @@ Monitor = Pass("monitor", "watch errors and latency against the baseline; roll b
 prompts = Prompts("prompts")
 PLUGIN = Path(__file__).resolve().parent / "plugin"
 READS = ["Read", "Grep", "Glob", "Bash(git diff *)", "Bash(git log *)", "Bash(git show *)", "Bash(git status *)"]
+CHECKS = f"\n\nThe checks are `{TESTS}` and `{LINT}`."
 
 
-def claude(*skills: str, runs: list[str] = READS) -> Claude:
-    """Claude Code with this recipe's skills. Reviewers only read; builders also run COMMANDS."""
-    return Claude(plugins=[PLUGIN], skills=[f"sdlc:{skill}" for skill in skills], allowed_tools=["Skill", *runs])
+def worker(skill: str | None = None, *, runs: list[str] = READS):
+    """An agent with one skill: the recipe's own, and only that one.
+
+    Reviewers only read; builders also run COMMANDS. The harness is HARNESS: Claude Code and
+    OpenCode read the skill from the plugin, the others get its text in the prompt.
+    """
+    return agent(skill, harness=HARNESS, plugin=PLUGIN, allowed=runs)
 
 
 class SliceTask(Task):
     interfaces: tuple[str, ...] = ()  # what a task provides and uses, so tasks built at once fit
 
 
-reader = claude()
-builder = claude("tdd", "codebase-design", "diagnosing-bugs", "verification-before-completion", runs=READS + COMMANDS)
-fixer = claude("diagnosing-bugs", "verification-before-completion", runs=READS + COMMANDS)
+reader = worker()
+planner = worker("codebase-design")
+builder = worker("tdd", runs=READS + COMMANDS)
+fixer = worker("diagnosing-bugs", runs=READS + COMMANDS)
+reviewer = worker("code-review")
+verifier = worker("verification-before-completion", runs=READS + COMMANDS)
 
 Tests = Check("tests", TESTS)
 Lint = Check("lint", LINT)
@@ -40,25 +50,25 @@ Lint = Check("lint", LINT)
 # The steps -------------------------------------------------------------------------------
 Interview = Step(
     "interview",
-    claude("grilling"),
+    worker("grilling"),
     prompts.interview,
     outputs={"requirements": "REQUIREMENTS.md"},
     interactive=True,
 )
 Spec = Step("spec", reader, prompts.spec, inputs=["requirements"], outputs={"spec": "SPEC.md"})
 SpecReview = Step("spec-review", reader, prompts.spec_review, inputs=["requirements", "spec"])
-Plan = Step("plan", reader, prompts.plan, inputs=["spec"], outputs={"tasks": TaskFile("tasks", SliceTask)})
+Plan = Step("plan", planner, prompts.plan, inputs=["spec"], outputs={"tasks": TaskFile("tasks", SliceTask)})
 PlanReview = Step("plan-review", reader, prompts.plan_review, inputs=["spec", "tasks"])
-Code = Step("code", builder, prompts.code, inputs=["task", "spec"])
-TaskReview = Step("task-review", reader, prompts.task_review, inputs=["task", "spec"])
-Harden = Step("harden", fixer, prompts.harden, inputs=["spec"])
-BranchReview = Step("branch-review", claude("code-review"), prompts.branch_review, inputs=["spec"])
+Code = Step("code", builder, prompts.code + CHECKS, inputs=["task", "spec"])
+TaskReview = Step("task-review", reviewer, prompts.task_review, inputs=["task", "spec"])
+Harden = Step("harden", fixer, prompts.harden + CHECKS, inputs=["spec"])
+BranchReview = Step("branch-review", verifier, prompts.branch_review + CHECKS, inputs=["spec"])
 PullRequest = Step(
-    "pull-request", claude("pr", runs=READS + COMMANDS), prompts.pull_request, inputs=["spec"], outputs={"pr": "PR.md"}
+    "pull-request", worker("pr", runs=READS + COMMANDS), prompts.pull_request, inputs=["spec"], outputs={"pr": "PR.md"}
 )
 ReleasePlan = Step(
     "release-plan",
-    claude("shipping-and-launch"),
+    worker("shipping-and-launch"),
     prompts.release_plan,
     inputs=["spec", "pr"],
     outputs={"release": "RELEASE.md"},

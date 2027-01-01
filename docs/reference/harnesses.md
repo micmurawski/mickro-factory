@@ -8,6 +8,7 @@ A harness runs one agent turn. The factory gives it a `Turn`; it starts the agen
 | `Claude` | `claude -p --output-format stream-json` | `--json-schema` | `--resume <session>` | yes, subagents included | reported by Claude Code |
 | `Codex` | `codex exec --json` | `--output-schema` | `codex exec resume <thread>` | yes | with `price` |
 | `Antigravity` | `agy --print --output-format stream-json` | `--json-schema` | `--conversation <id>` | yes | with `price` |
+| `OpenCode` | `opencode run --format json` | asked for in the prompt | `--session <id>` | yes | reported by OpenCode |
 | `Scripted` | your function | its `Reply` | | what it returns | what it returns |
 
 Every harness:
@@ -23,7 +24,7 @@ Every harness:
 
 ```python
 Claude(model=None, system_prompt=None, skills=(), plugins=(), hooks=None,
-       permission_mode="acceptEdits", allowed_tools=(), extra_args=(), executable="claude")
+       permission_mode="acceptEdits", allowed_tools=(), disallowed_tools=(), extra_args=(), executable="claude")
 ```
 
 | Option | Becomes |
@@ -35,6 +36,7 @@ Claude(model=None, system_prompt=None, skills=(), plugins=(), hooks=None,
 | `hooks` | `--settings '{"hooks": ...}'` |
 | `permission_mode` | `--permission-mode` (`acceptEdits` lets it edit files without asking) |
 | `allowed_tools` | `--allowedTools`, such as `["Bash(pytest *)", "Skill"]`; read access to the step's inputs is added |
+| `disallowed_tools` | `--disallowedTools`, such as `["Skill(grilling)"]`: tools the agent may not use at all |
 | `extra_args` | added to every command, interactive ones included |
 | `executable` | the program to run |
 
@@ -78,6 +80,77 @@ Antigravity(model=None, effort=None, instructions=None, mode="accept-edits", all
 | `price` | `(input, output)` in USD per million tokens |
 
 Interactive steps start `agy --prompt-interactive`.
+
+## OpenCode
+
+```python
+OpenCode(model=None, agent=None, instructions=None, skills=(), permissions=(), config={},
+         extra_args=(), standalone=True, executable="opencode")
+```
+
+| Option | Becomes |
+| --- | --- |
+| `model` | `--model`, as `provider/model` |
+| `agent` | `--agent`: `build`, `plan` or `general` |
+| `instructions` | put before the prompt |
+| `skills` | directories that hold skills, in OpenCode's own `skills` setting |
+| `permissions` | rules such as `{"action": "shell", "resource": "pytest *", "effect": "allow"}` |
+| `config` | more of OpenCode's own configuration, merged with the rest |
+| `extra_args` | added to every command |
+| `standalone` | run a private server, so this agent's configuration is its own |
+
+The factory's session ids are OpenCode's session ids, with the `ses` it insists on, so later rounds,
+resumed runs and chats continue the same conversation.
+
+OpenCode has no flag for the final answer, so the harness asks for one JSON object in the prompt and
+reads it out of the agent's last message.
+
+OpenCode reports what a turn cost, so a dollar budget counts it. A turn it cannot price is marked as
+one of an unknown price, like a harness without a price.
+
+The configuration of the turn is written to a file in the conversation's home, and OpenCode is
+pointed at it with `OPENCODE_CONFIG`. It is merged with OpenCode's own settings, so the model and
+the providers are yours; the rules of the recipe come last, and the last rule that matches wins.
+
+A private server is started for every turn, which is what keeps this agent's conversations its own.
+Turn `standalone` off to share OpenCode's background service instead: then its own settings are used
+too, and the configuration below is only part of the picture.
+
+In `safe` mode an agent may read and edit its workspace, except for `.env` files, which it may not
+read; read its inputs and the skills it was given; and start subagents, which the same rules bind.
+The rest is refused unless `permissions` allows it. A rule of yours wins over these, so
+`{"action": "edit", "resource": "*", "effect": "deny"}` makes an agent that only reads. In `auto` and
+`unsafe` mode `--auto` approves everything that is not denied. `agent="plan"` keeps the rules of `safe`
+in every mode, and never edits.
+
+The skills are a directory on disk, so it must be readable where the agent runs: mount the plugin in
+a container, as the [SDLC recipe](../guides/sdlc.md) says.
+
+## The agent helper
+
+`mickro_factory.agent` builds the same agent for whichever harness you name, so a recipe can be run
+by another tool without rewriting it:
+
+```python
+from mickro_factory import agent
+
+builder = agent("tdd", plugin="path/to/plugin", allowed=["Read", "Bash(pytest *)"])
+```
+
+| Option | Meaning |
+| --- | --- |
+| `skill` | the name of a skill in the plugin, e.g. `tdd`. Each agent gets one. |
+| `harness` | `claude`, `codex`, `antigravity` or `opencode`; the `MF_HARNESS` variable, else `claude` |
+| `plugin` | the directory that holds the skills |
+| `allowed` | the tools the agent may use, as Claude Code names them: `Read`, `Bash(pytest *)` |
+| `model` | the model to run, as each tool names it |
+
+The agent gets one skill, and only that one: Claude Code may not use the plugin's other skills
+(`--disallowedTools`), and OpenCode hides them from the model. Codex and Antigravity have no skills
+of their own, so they get the skill's text in their prompt.
+
+The tools become the permissions their tool understands. Codex cannot restrict the commands it
+runs, so its sandbox is what bounds it.
 
 ## Scripted
 

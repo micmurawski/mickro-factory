@@ -172,7 +172,9 @@ class Antigravity:
         spent = {"tokens_in": tokens[0], "tokens_out": tokens[1], "cost_usd": priced(self.price, *tokens)}
         answer = data.get("structured_output")
         answer = (
-            parse_answer(json.dumps(answer)) if isinstance(answer, dict) else parse_answer(data.get("response", ""))
+            parse_answer(json.dumps(answer), turn.outcomes)
+            if isinstance(answer, dict)
+            else parse_answer(data.get("response", ""), turn.outcomes)
         )
         if answer is None:
             return Reply(FAILED, feedback="agy: no structured result", **spent)

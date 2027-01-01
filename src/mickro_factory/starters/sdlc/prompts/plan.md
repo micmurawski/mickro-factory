@@ -1,4 +1,5 @@
 Split the spec into tasks for engineers who each see only their own task and the spec.
+Use the codebase-design skill for the vocabulary of modules, interfaces and seams.
 
 Rules for tasks:
 - Vertical slices: each task delivers a narrow but complete path through every layer,

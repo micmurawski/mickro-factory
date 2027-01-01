@@ -78,7 +78,8 @@ already merged is not merged again.
 
 The ids are in the task files, `status.json` and `fac top`. They are the ids the tool itself uses, so
 without a sandbox `claude --resume ID` in the task's worktree works too. Codex and Antigravity choose
-theirs, so those appear once the agent has started.
+theirs, so those appear once the agent has started. OpenCode's are the factory's own, with the `ses`
+it insists on.
 
 ## What may change between attempts
 
@@ -89,6 +90,9 @@ started with a different flow" (or inputs, or workspace). You may change:
   units;
 - loop limits, `.limit(n)`: a loop that ended `exhausted` continues with more rounds;
 - the budgets.
+
+The harness is part of the recipe, so a run resumed with another harness starts its agents' old
+conversations over: the work is picked up from the files, not from the conversation.
 
 To start over with a changed flow, use a new `--id`.
 

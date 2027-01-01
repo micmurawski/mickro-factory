@@ -3,16 +3,18 @@
 fac run factory/factory.py --id market --budget 15
 """
 
+import os
 import re
 from pathlib import Path
 
-from mickro_factory import Check, Claude, Flow, Human, Merge, Prompts, PromptTemplate, Step, Task, TaskFile, each
+from mickro_factory import Check, Flow, Human, Merge, Prompts, PromptTemplate, Step, Task, TaskFile, agent, each
 
 # Your research ---------------------------------------------------------------------------
 LAYERS = 3  # at most this many rounds of fan-out; the director stops earlier when the brief is answered
 WIDTH = (5, 4, 3)  # at most this many questions in layer 1, 2, 3...: wide first, then narrow on the gaps
 SOURCES = 3  # each explorer's notes must cite at least this many distinct sources
 CONCURRENCY = 4  # explorers at once
+HARNESS = os.environ.get("MF_HARNESS", "claude")  # claude, codex, antigravity or opencode
 # ------------------------------------------------------------------------------------------
 
 prompts = Prompts("prompts")
@@ -21,20 +23,24 @@ READS = ["Read", "Grep", "Glob"]
 WEB = ["WebSearch", "WebFetch"]
 
 
-def claude(*skills: str, runs: list[str] = READS + WEB) -> Claude:
-    """Claude Code with this recipe's skills. Every agent may read the workspace and the web."""
-    return Claude(plugins=[PLUGIN], skills=[f"research:{skill}" for skill in skills], allowed_tools=["Skill", *runs])
+def worker(skill: str | None = None, *, runs: list[str] = READS + WEB):
+    """An agent with one skill: the recipe's own, and only that one.
+
+    Every agent may read the workspace and the web. The harness is HARNESS: Claude Code reads
+    the skill from the plugin, the others get its text in the prompt.
+    """
+    return agent(skill, harness=HARNESS, plugin=PLUGIN, allowed=runs)
 
 
 class Question(Task):
     angle: str = ""  # the perspective it is asked from: a different angle finds different sources
 
 
-director = claude("sourcing")
-explorer = claude("sourcing")
+director = worker("sourcing")
+explorer = worker("sourcing")
 # The critic works in a fresh conversation and never sees how an explorer reasoned, only what it wrote.
 # A critic from another model family shares fewer blind spots: any harness that can search the web works.
-critic = claude("challenging", "sourcing")
+critic = worker("challenging")
 
 
 def section(text: str, name: str) -> str:
@@ -118,7 +124,7 @@ def layer(number: int, width: int):
 
 
 # The steps -------------------------------------------------------------------------------
-Scope = Step("scope", claude("sourcing"), prompts.scope, outputs={"brief": "research/BRIEF.md"}, interactive=True)
+Scope = Step("scope", worker("sourcing"), prompts.scope, outputs={"brief": "research/BRIEF.md"}, interactive=True)
 Report = Step("report", director, prompts.report, inputs=["brief"], outputs={"report": "REPORT.md"})
 Cited = Check("cited", cited)
 Audit = Step("audit", critic, prompts.audit, inputs=["brief"], session="fresh")

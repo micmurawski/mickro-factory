@@ -9,7 +9,7 @@ import os
 import signal
 import sys
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -90,13 +90,15 @@ async def run_process(
     on_line: OnLine | None = None,
     leash: Leash | None = None,
     stop: Sequence[str] | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> Completed:
     """Wait for a command. With on_line, output is reported live and only its end is returned.
 
     With a leash the command also ends if this process dies; `stop` then cleans up after it.
+    `env` adds variables to the command's environment.
     """
     with leash.command(command, stop) if leash else nullcontext((command, ())) as (full, descriptors):
-        process = await _start(full, cwd, descriptors)
+        process = await _start(full, cwd, descriptors, env)
         try:
             async with asyncio.timeout(timeout):
                 return await _communicate(process, stdin, on_line)
@@ -146,7 +148,9 @@ def _kill(process: asyncio.subprocess.Process) -> None:
         os.killpg(process.pid, signal.SIGKILL)
 
 
-async def _start(command: Sequence[str], cwd: Path | str, descriptors: Sequence[int]) -> asyncio.subprocess.Process:
+async def _start(
+    command: Sequence[str], cwd: Path | str, descriptors: Sequence[int], env: Mapping[str, str] | None = None
+) -> asyncio.subprocess.Process:
     return await asyncio.create_subprocess_exec(
         *command,
         cwd=cwd,
@@ -155,6 +159,7 @@ async def _start(command: Sequence[str], cwd: Path | str, descriptors: Sequence[
         stderr=asyncio.subprocess.PIPE,
         start_new_session=True,
         pass_fds=descriptors,
+        env={**os.environ, **env} if env else None,
     )
 
 

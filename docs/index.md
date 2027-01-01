@@ -10,7 +10,7 @@ idea ─▶ agents do the work ─▶ checks and reviewers judge it ─▶ you a
               └──── revise, with feedback ┘
 ```
 
-- **Steps** are agent turns in a harness: Claude Code, Codex or Antigravity.
+- **Steps** are agent turns in a harness: Claude Code, Codex, Antigravity or OpenCode.
 - **Checks** are commands or Python functions that pass or send the work back.
 - **People** approve, ask for changes, or talk to an agent in a terminal window.
 - **Tasks** from a planner run in parallel, each in its own git worktree, and are merged one at a time.
@@ -47,7 +47,7 @@ The [concepts](concepts.md) page defines every concept.
 - [Resume and recover](guides/resuming.md)
 - [Choose what agents may do without asking](guides/permissions.md)
 - [Run agents in a sandbox](guides/sandboxes.md)
-- [Use Codex and Antigravity](guides/other-agents.md)
+- [Use Codex, Antigravity and OpenCode](guides/other-agents.md)
 - [Give agents skills](guides/skills.md)
 - [The SDLC recipe](guides/sdlc.md)
 - [The research recipe](guides/research.md)

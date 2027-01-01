@@ -171,7 +171,7 @@ class Codex:
         usage = seen["usage"]
         tokens = int(usage.get("input_tokens") or 0), int(usage.get("output_tokens") or 0)
         spent = {"tokens_in": tokens[0], "tokens_out": tokens[1], "cost_usd": priced(self.price, *tokens)}
-        answer = parse_answer(seen["messages"][-1]) if seen["messages"] else None
+        answer = parse_answer(seen["messages"][-1], turn.outcomes) if seen["messages"] else None
         if answer is None:
             return Reply(FAILED, feedback="codex: no structured result", **spent)
         return Reply(**answer, **spent)

@@ -8,6 +8,12 @@ from mickro_factory import Reply, Scripted, Step
 from mickro_factory.review import pending
 
 
+@pytest.fixture(autouse=True)
+def no_harness_from_the_shell(monkeypatch):
+    """The recipes read MF_HARNESS; the tests must not pick up the shell's."""
+    monkeypatch.delenv("MF_HARNESS", raising=False)
+
+
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     for role in ("AUTHOR", "COMMITTER"):

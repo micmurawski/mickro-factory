@@ -45,7 +45,7 @@ what you can't find out:
   (merged code, a pull request, a release);
 - where a person must approve, and where agents may go on alone;
 - how deployment and monitoring work here, if the factory should reach them;
-- the budget, which agents to use (`Claude`, `Codex`, `Antigravity`), and whether to sandbox them.
+- the budget, which agents to use (`Claude`, `Codex`, `Antigravity`, `OpenCode`), and whether to sandbox them.
 
 **2. Start from the SDLC starter.** It is a complete, reviewed line from an interview to merged code, and
 most factories are a cut-down or extended version of it:
@@ -84,6 +84,9 @@ factory = Flow(
 **3. Make it theirs.** Change only what the answers call for, and keep the rest:
 
 - Set `TESTS`, `LINT` and `COMMANDS` (what builders may run) in the section marked `Your environment`.
+- Set `HARNESS` there too, when the person wants another tool to run the agents: `claude`, `codex`,
+  `antigravity` or `opencode`. Claude Code reads the skills from the plugin; the others get the
+  skill's text in the agent's prompt.
 - Replace the `Deploy` and `Monitor` placeholders (`Pass`) with a `Step`, a `Check` or a nested `Flow`,
   or leave them as placeholders and say so.
 - Drop stages that aren't wanted by removing them from the line, and their steps, prompts and unused
@@ -203,8 +206,13 @@ yourself unless asked: runs call agents and cost money.
   with no `-` route ends the run with that outcome.
 - **Permissions.** `Claude()` may edit files; every command it may run goes in `allowed_tools`, such as
   `["Bash(pytest *)"]`. Skills: `Claude(plugins=["path/to/plugin"], skills=["plugin:skill"],
-  allowed_tools=["Skill"])`. `fac run --permissions auto` lets the agent's automatic review decide about
+  allowed_tools=["Skill"])`. Give each agent one skill, the one its job needs, and keep the others
+  away with `disallowed_tools=["Skill(other)"]`: an agent told about four skills uses none of them
+  well. `fac run --permissions auto` lets the agent's automatic review decide about
   the rest; suggest `--permissions unsafe` only with a sandbox.
+- **Harnesses.** `Claude`, `Codex`, `Antigravity` and `OpenCode` are built in. `agent("tdd", plugin=..., allowed=[...])`
+  builds the same agent for whichever harness the recipe names, so the recipe can be run by another tool
+  without rewriting it; `MF_HARNESS` names it for the whole run.
 - **Expressions do nothing on their own.** Only what is passed to `Flow(...)` runs. Define exactly one
   flow per file, or run a specific one with `fac run recipe.py:name`.
 - **Prompts are plain strings.** Keep long ones as Markdown files in a `prompts/` folder beside the
