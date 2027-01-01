@@ -25,6 +25,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from mickro_factory import Check, Flow, Host, Reply, Sandbox, Scripted, Step, Task, TaskFile, Turn, Unit, each
+from mickro_factory.git import safe_git_options
 
 BASELINE = "baseline"  # the id under which the unchanged project is scored
 HOLDOUT = "holdout"  # the name of the last scoring, on data no agent has seen
@@ -44,7 +45,7 @@ class Veto(BaseModel):
 
 
 def git(cwd: Path, *args: str, ok: tuple[int, ...] = (0,), text: bool = True) -> Any:
-    safe = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "gc.auto=0"]
+    safe = safe_git_options(cwd)
     done = subprocess.run(["git", *safe, *args], check=False, cwd=cwd, capture_output=True, timeout=300)
     if done.returncode not in ok:
         raise RuntimeError(f"git {' '.join(args)}: {(done.stderr or done.stdout).decode(errors='replace').strip()}")

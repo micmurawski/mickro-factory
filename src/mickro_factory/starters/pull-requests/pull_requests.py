@@ -18,6 +18,7 @@ from functools import partial
 from pydantic import BaseModel
 
 from mickro_factory import Check, Flow, JsonFile
+from mickro_factory.git import safe_git_options
 
 # Your environment ------------------------------------------------------------------------
 BASE = "main"  # pull requests start from this branch and are merged into it
@@ -77,8 +78,8 @@ async def gh(cwd, *args) -> str:
 
 
 async def git(cwd, *args, ok=(0,)) -> str:
-    # Hooks can be files in the repository, which an agent may have edited.
-    return await run(cwd, "git", "-c", "core.hooksPath=/dev/null", *args, ok=ok)
+    # Hooks and configured Git drivers can execute files from the workspace.
+    return await run(cwd, "git", *safe_git_options(cwd), *args, ok=ok)
 
 
 fetching = asyncio.Lock()  # tasks share one repository, and two fetches at once can fail

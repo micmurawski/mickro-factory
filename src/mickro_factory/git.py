@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
+import subprocess
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -17,13 +19,69 @@ class GitError(RuntimeError):
     pass
 
 
+_EXECUTABLE_CONFIG = re.compile(
+    r"^(?:filter\.(.+)\.(?:clean|smudge|process|required)|"
+    r"merge\.(.+)\.driver|diff\.(.+)\.(?:command|textconv))$",
+    re.IGNORECASE,
+)
+
+
+def safe_git_options(cwd: Path) -> list[str]:
+    """Disable configured Git drivers before reading workspace files.
+
+    A repository's .gitattributes can select any configured clean, smudge,
+    process, merge, or diff driver. Keep ordinary Git config such as identity,
+    but blank every configured driver for this invocation.
+    """
+    configured = subprocess.run(
+        ["git", "config", "--name-only", "--get-regexp", _EXECUTABLE_CONFIG.pattern],
+        cwd=cwd,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    names: set[tuple[str, str]] = set()
+    for key in configured.stdout.splitlines():
+        match = _EXECUTABLE_CONFIG.fullmatch(key)
+        if match:
+            if match.group(1):
+                names.add(("filter", match.group(1)))
+            elif match.group(2):
+                names.add(("merge", match.group(2)))
+            elif match.group(3):
+                names.add(("diff", match.group(3)))
+
+    options = [
+        "-c", "core.hooksPath=/dev/null",
+        "-c", "core.fsmonitor=false",
+        "-c", "gc.auto=0",
+        "-c", "diff.external=",
+    ]
+    for kind, name in sorted(names):
+        if kind == "filter":
+            options.extend((
+                "-c", f"filter.{name}.clean=",
+                "-c", f"filter.{name}.smudge=",
+                "-c", f"filter.{name}.process=",
+                "-c", f"filter.{name}.required=false",
+            ))
+        elif kind == "merge":
+            options.extend(("-c", f"merge.{name}.driver="))
+        else:
+            options.extend((
+                "-c", f"diff.{name}.command=",
+                "-c", f"diff.{name}.textconv=",
+            ))
+    return options
+
+
 class NestedRepository(GitError):
     """The workspace contains another repository, which is not safe to inspect."""
 
 
 async def _git(cwd: Path, *args: str, ok: tuple[int, ...] = (0,)) -> Completed:
     # Hooks may be files in the workspace (husky, pre-commit), which an agent can edit.
-    safe = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "gc.auto=0"]
+    safe = safe_git_options(cwd)
     result = await run_to_end(["git", *safe, *args], cwd=cwd, lock=run_lock.get())
     if result.code not in ok:
         raise GitError(f"git {' '.join(args)}: {(result.stderr or result.stdout).strip()}")
