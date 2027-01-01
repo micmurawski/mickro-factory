@@ -3,7 +3,9 @@
 import asyncio
 import json
 import os
+import sys
 from dataclasses import replace
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import pytest
@@ -246,7 +248,7 @@ def test_opencode_answers_and_counts_what_it_spent(tmp_path):
     assert first[0] == "run" and first[first.index("--format") + 1] == "json"
     assert first[first.index("--session") + 1] == "ses_id-1"  # the factory's id, with the prefix OpenCode wants
     assert first[first.index("--model") + 1] == "opencode/grok-code" and "--agent" in first
-    assert "Be brief." in "\n".join(first) and "Answer with one JSON object" in "\n".join(first)
+    assert "Be brief." in "\n".join(first) and "answer with one JSON object" in "\n".join(first)
     assert ("tool", "write  a.py") in events and ("result", "Created file successfully: a.py") in events
     assert not any(kind == "text" for kind, _ in events), "the final answer is not shown as text"
 
@@ -294,7 +296,84 @@ def test_opencode_continues_its_conversation_and_keeps_its_configuration(tmp_pat
     assert command[0] == "/bin/sh" and "--session" in command[2] and "ses_id-1" in command[2]
     assert "OPENCODE_CONFIG=" in command[2]  # the chat has the configuration too
     started = opencode.start_command(turn)
-    assert "--prompt" in started[2] and "Answer with one JSON object" in started[2]
+    assert "--prompt" in started[2] and "hello" in started[2]
+    assert "JSON" not in started[2]  # a person is there: the agent must talk, not answer at once
+    assert f"PWD={tmp_path}" in started[2] and f"PWD={tmp_path}" in command[2]
+
+
+def test_opencode_works_in_the_workspace_and_not_where_fac_was_started(tmp_path, monkeypatch):
+    """OpenCode believes PWD over the directory it is started in."""
+    monkeypatch.setenv("PWD", "/somewhere/else")
+    program = tmp_path / "opencode"  # not a shell script: a shell corrects PWD by itself
+    program.write_text(f"#!{sys.executable}\nimport os\nopen('pwd', 'w').write(os.environ['PWD'])\n")
+    program.chmod(0o755)
+    turn = make_turn(tmp_path)
+    asyncio.run(OpenCode(executable=str(program)).run(turn))
+    assert (tmp_path / "pwd").read_text() == str(turn.cwd)
+
+
+def effect(opencode, turn, action, resource):
+    """What OpenCode decides: the last rule that matches."""
+    rules = opencode._config(turn).get("permissions", [])
+    found = [r for r in rules if fnmatchcase(action, r["action"]) and fnmatchcase(resource, r["resource"])]
+    return found[-1]["effect"] if found else None
+
+
+def test_opencode_in_safe_mode_may_read_and_edit_its_workspace_and_little_else(tmp_path):
+    turn = make_turn(tmp_path)
+    opencode = OpenCode(
+        skills=[tmp_path / "skills"], permissions=[{"action": "shell", "resource": "pytest *", "effect": "allow"}]
+    )
+    for action in ("read", "glob", "grep", "edit", "skill", "subagent"):
+        assert effect(opencode, turn, action, "a.py") == "allow", action
+    for path in (tmp_path / "a", tmp_path / "skills"):  # an input and a skill: to be read, not changed
+        assert effect(opencode, turn, "external_directory", f"{path}/*") == "allow"
+        assert effect(opencode, turn, "edit", f"{path}/x.md") == "deny"
+    assert effect(opencode, turn, "external_directory", "/etc/*") == "ask"
+    assert effect(opencode, turn, "read", ".env") == "ask" and effect(opencode, turn, "read", ".env.example") == "allow"
+    assert effect(opencode, turn, "shell", "rm x") == "ask" and effect(opencode, turn, "shell", "pytest -q") == "allow"
+
+
+def test_opencode_can_be_kept_from_editing(tmp_path):
+    turn = make_turn(tmp_path)
+    reader = OpenCode(permissions=[{"action": "edit", "resource": "*", "effect": "deny"}])
+    planner = OpenCode(agent="plan")
+    for mode in ("safe", "auto", "unsafe"):
+        turn = replace(turn, permissions=mode)
+        assert effect(reader, turn, "edit", "a.py") == "deny", mode
+        assert effect(planner, turn, "edit", "a.py") == "deny" and effect(planner, turn, "shell", "rm x") == "ask"
+        assert "--auto" not in planner._options(turn)
+
+
+def test_opencode_answers_with_its_last_message_only(tmp_path):
+    turn = make_turn(tmp_path)
+    say = lambda message, text: json.dumps({"type": "text", "part": {"messageID": message, "text": text}})
+    spent = json.dumps({"type": "step_finish", "part": {"cost": 0.1, "tokens": {"input": 7, "output": 3}}})
+    done = '{"status": "done", "feedback": "", "summary": "x"}'
+
+    def run(*lines, code=0):
+        return asyncio.run(OpenCode(executable=fake(tmp_path / "opencode", "\n".join(lines), code)).run(turn))
+
+    reply = run(say("1", done), say("2", "I hit the rate limit code: usage limit tests fail."), spent)
+    assert reply.status == "failed" and "rate limit code" in reply.feedback  # its words are not OpenCode's error
+    assert (reply.tokens_in, reply.tokens_out, reply.cost_usd) == (7, 3, 0.1)  # a failed turn costs too
+    assert run(say("1", "Working."), say("2", done), spent).status == "done"
+    error = '{"type":"error","error":{"message":"stream disconnected"}}'
+    assert run(error, say("1", done)).status == "done"  # a retry that worked
+    with pytest.raises(TransientError):
+        run(say("1", done), error, code=1)
+
+
+def test_a_sandbox_of_your_own_need_not_know_about_the_environment(tmp_path):
+    class Plain:
+        def wrap(self, command, room, *, name, agent, interactive=False):
+            return list(command)
+
+        def stop(self, name):
+            return None
+
+    turn = make_turn(tmp_path, sandbox=Plain())
+    assert asyncio.run(turn.launcher.run(["echo", "hi"])).stdout == "hi\n"
 
 
 def test_opencode_reports_what_it_spent(tmp_path):

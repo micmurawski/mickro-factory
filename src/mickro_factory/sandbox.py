@@ -627,7 +627,9 @@ class Launcher:
         env: Mapping[str, str] | None = None,
     ) -> Completed:
         name = f"mickro-factory-{uuid4().hex[:12]}"
-        wrapped = self.sandbox.wrap(command, self.room, name=name, agent=self.agent, env=env)
+        # Only when there is one: a sandbox of your own may not know `env`.
+        extra = {"env": env} if env else {}
+        wrapped = self.sandbox.wrap(command, self.room, name=name, agent=self.agent, **extra)
         # Killing the docker client leaves its container running, hence `stop`.
         return await run_process(
             wrapped,
@@ -637,5 +639,5 @@ class Launcher:
             on_line=on_line,
             leash=self.leash,
             stop=self.sandbox.stop(name),
-            env=None if self.sandbox.BUILDS_ENV else env,  # the sandbox gives the command its own
+            env=None if getattr(self.sandbox, "BUILDS_ENV", False) else env,  # the sandbox gives the command its own
         )

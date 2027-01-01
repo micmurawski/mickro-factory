@@ -103,8 +103,9 @@ OpenCode(
   the providers are yours; the rules of the recipe come last, and the last rule that matches wins.
 - A private server is started for the turn, so the agent's conversations are its own. With
   `standalone=False` the background service is used instead.
-- In `safe` mode what the recipe does not allow is refused; in `auto` and `unsafe` mode everything
-  that is not denied is approved.
+- In `safe` mode an agent may read and edit its workspace, read its inputs and skills, and do what
+  `permissions` allows; the rest is refused. In `auto` and `unsafe` mode everything that is not
+  denied is approved. An agent with `agent="plan"` never edits, whatever the mode.
 - OpenCode reports what a turn cost, so a dollar budget counts it.
 - The skills are a directory on disk: it must be readable where the agent runs, so mount the plugin
   in a container.
@@ -137,7 +138,7 @@ the agents.
 
 ## Conversations
 
-Codex, `agy` and OpenCode choose their own conversation ids. The factory keeps a map in the
+OpenCode's conversation ids are the factory's own. Codex and `agy` choose theirs; the factory keeps a map in the
 conversation's home, so later rounds, resumed runs and chats continue the right conversation. If the
 conversation cannot be reopened, a new one starts. After an interactive step, whose id the factory
 never sees, reopening the conversation uses `codex resume --last` or `agy --continue`: the newest

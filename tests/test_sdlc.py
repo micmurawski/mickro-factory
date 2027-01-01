@@ -68,9 +68,9 @@ def test_every_prompt_names_a_skill_its_agent_has():
 
 
 def test_the_agents_that_run_checks_are_told_which():
-    for step in agents():
-        if "the checks are" in step.prompt:
-            assert sdlc.TESTS in step.prompt and sdlc.LINT in step.prompt, step.name
+    told = {step.name for step in agents() if sdlc.CHECKS in step.prompt}
+    assert told == {"code", "harden", "branch-review"}
+    assert sdlc.TESTS in sdlc.CHECKS and sdlc.LINT in sdlc.CHECKS
 
 
 def test_plugin_has_no_links_or_files_outside_it():

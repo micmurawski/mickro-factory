@@ -101,6 +101,37 @@ def test_repository_files_cannot_run_programs_on_the_host(go, repo, tmp_path):
     assert not ran.exists()
 
 
+def test_a_submodule_is_not_a_nested_repository_and_is_never_looked_into(go, repo, tmp_path):
+    fixture = tmp_path / "fixture"
+    fixture.mkdir()
+    git(fixture, "init", "-q")
+    git(fixture, "commit", "-q", "--allow-empty", "-m", "fixture", "--no-verify")
+    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(fixture), "fixture")
+    git(repo, "commit", "-q", "-m", "add the fixture", "--no-verify")
+    recorded = git(repo, "ls-tree", "HEAD", "fixture").split()[2]
+    ran = tmp_path / "ran"
+
+    def use_fixture(turn):  # As a test command does: check the submodule out, then change it and the project.
+        subprocess.run(
+            ["git", "-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q"], cwd=turn.cwd, check=True
+        )
+        sub = turn.cwd / "fixture"
+        git(sub, "commit", "-q", "--allow-empty", "-m", "moved", "--no-verify")
+        git(sub, "config", "core.fsmonitor", f"echo fsmonitor >> {ran}; false")
+        (sub / "stray").write_text("x")
+        (turn.cwd / "work").write_text("done")
+        ran.unlink(missing_ok=True)
+        return "done"
+
+    body, _ = step("body", use_fixture)
+    result = go(Flow(each(body * Merge(), over="tasks")), {"tasks": [TASK]}, workspace=repo, isolate=True)
+    assert result.status == "done", result.feedback
+    assert not ran.exists()
+    branch = git(repo, "branch", "--list", "--format=%(refname:short)", "factory/*/main").split()[0]
+    assert git(repo, "show", f"{branch}:work") == "done"
+    assert git(repo, "ls-tree", branch, "fixture").split()[2] == recorded
+
+
 def test_a_function_check_cannot_claim_to_be_sandboxed():
     with pytest.raises(FlowError, match="Only a command"):
         Check("c", lambda inputs: [], sandbox=Docker("x"))
