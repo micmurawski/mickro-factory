@@ -28,7 +28,7 @@ factory = Flow(Plan >> each(Code * Check("tests", "pytest -q") * Merge(), over="
 "Plan, then for each task: code until the tests pass, then merge."
 
 Start with [installation](start/installation.md) and [your first factory](start/first-factory.md).
-The [concepts](concepts.md) page defines every concept.
+The [concepts](concepts.md) page defines every concept and links to longer explanations.
 
 ## Contents
 
@@ -36,6 +36,15 @@ The [concepts](concepts.md) page defines every concept.
 
 - [Install](start/installation.md)
 - [Your first factory](start/first-factory.md)
+
+**Concepts**
+
+- [Flows and control flow](concepts/flows.md)
+- [Agent work and review](concepts/steps-and-reviews.md)
+- [Artifacts and tasks](concepts/artifacts-and-tasks.md)
+- [Runs and recovery](concepts/runs-and-recovery.md)
+- [Harnesses and sandboxes](concepts/harnesses-and-sandboxes.md)
+- [Costs and budgets](concepts/costs-and-budgets.md)
 
 **Guides**
 

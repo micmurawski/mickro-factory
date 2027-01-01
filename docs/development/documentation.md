@@ -6,7 +6,8 @@ the others with relative links.
 
 ## Keep one home for each topic
 
-- `concepts.md`: every concept, kept in step with the code.
+- `concepts.md`: the concept overview and glossary, kept in step with the code.
+- `concepts/`: longer explanations of how related concepts fit together.
 - `start/`: installation and one end-to-end tutorial.
 - `guides/`: how to complete a task with the current public API.
 - `reference/`: every command, option, public name, harness, sandbox and file, in tables.

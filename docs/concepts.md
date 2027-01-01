@@ -26,6 +26,17 @@ approve at the points that matter, and work that isn't good enough goes back wit
 **recipe** is the Python file that describes one factory as a `Flow`. A **run** is one execution of a
 recipe against a git repository.
 
+## Read a concept in more depth
+
+- [Flows and control flow](concepts/flows.md): units, operators, routing, and outcomes.
+- [Agent work and review](concepts/steps-and-reviews.md): turns, checks, feedback loops, and people.
+- [Artifacts and tasks](concepts/artifacts-and-tasks.md): passing files, planning work, dependencies,
+  and task worktrees.
+- [Runs and recovery](concepts/runs-and-recovery.md): branches, journals, replay, and resuming.
+- [Harnesses and sandboxes](concepts/harnesses-and-sandboxes.md): agent tools, permissions, and
+  execution boundaries.
+- [Costs and budgets](concepts/costs-and-budgets.md): token counts, dollar estimates, and run limits.
+
 ## Units
 
 A **unit** is anything that runs and ends with an [outcome](#outcomes). Units are immutable
