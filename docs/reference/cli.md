@@ -130,6 +130,18 @@ Run states: `running`, `waiting for you`, `interrupted`, or how the run ended (`
 `budget`, ...). Agent states: `waiting`, `running`, `done`, `stopped`, `blocked` (a task held by a
 dependency), `waiting for you`, or `interrupted`.
 
+## fac clean
+
+```text
+fac clean [--id ID] [--yes]
+```
+
+Shows a preview of completed runs that can be removed. Add `--id` to select one run. Add `--yes` to
+remove the selected run data, its registered worktrees, and local `factory/<run-id>/...` branches.
+Only runs that ended `done` are eligible: interrupted, failed, blocked, and budget-stopped runs may
+still be resumed. Runs with pending human reviews are skipped. This cleanup removes local run
+artifacts and branches, including any unmerged work they contain.
+
 ## fac watch
 
 ```text

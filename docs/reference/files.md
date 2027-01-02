@@ -83,8 +83,10 @@ and `.pid` for the window showing it. `fac inbox` lists the requests without a d
 The factory commits on these branches with messages like `factory: before tasks`,
 `factory: tasks[a]/...` and `factory: finish <run-id>`. Your own branch and checkout are not changed.
 
-To remove a run: `git worktree remove` each of its worktrees (or delete the run directory and run
-`git worktree prune`), then `git branch -D` its branches.
+Use `fac clean` to preview successful runs eligible for cleanup, then `fac clean --yes` to remove
+their run data, registered worktrees, and local branches. Use `fac clean --id RUN --yes` to remove one
+run. Runs that did not end `done` remain available for resuming. Cleanup deletes unmerged work on the
+run's local branches.
 
 ## Elsewhere
 
