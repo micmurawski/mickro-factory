@@ -68,14 +68,10 @@ def test_clean_previews_then_removes_only_successful_runs(fac, tmp_path):
     work.mkdir()
     (work / "open").touch()
     recipe = str(tmp_path / "recipe.py")
-    code, _, err = fac(
-        "run", recipe, "--id", "done", "--workspace", str(work), "--in-place", "--input", "idea=x"
-    )
+    code, _, err = fac("run", recipe, "--id", "done", "--workspace", str(work), "--in-place", "--input", "idea=x")
     assert code == 0, err
     (work / "open").unlink()
-    code, _, _ = fac(
-        "run", recipe, "--id", "unfinished", "--workspace", str(work), "--in-place", "--input", "idea=x"
-    )
+    code, _, _ = fac("run", recipe, "--id", "unfinished", "--workspace", str(work), "--in-place", "--input", "idea=x")
     assert code == 1
     finished = tmp_path / "home/runs/done"
     unfinished = tmp_path / "home/runs/unfinished"
