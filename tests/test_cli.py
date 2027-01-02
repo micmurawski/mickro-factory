@@ -1,6 +1,7 @@
 import json
 import os
 import stat
+import subprocess
 import sys
 
 import pytest
@@ -12,6 +13,7 @@ from mickro_factory.activity import LIMIT, ActivityLog, ActivityReader
 from mickro_factory.cli import main
 from mickro_factory.harness import _report_event
 from mickro_factory.recipe import load_flow
+from mickro_factory.review import Request, Ticket
 from mickro_factory.status import load, load_all
 
 RECIPE = """
@@ -59,6 +61,77 @@ def test_run_continue_list_and_watch(fac, tmp_path):
     assert "▸ Bash  ls" in out and "looking [bold]around" in out and "\x1b" not in out and "part: done" in out
     _, out, _ = fac("watch", "--id", "two", "gate")
     assert "checking" in out and "Bash  ls" not in out
+
+
+def test_clean_previews_then_removes_only_successful_runs(fac, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "open").touch()
+    recipe = str(tmp_path / "recipe.py")
+    code, _, err = fac("run", recipe, "--id", "done", "--workspace", str(work), "--in-place", "--input", "idea=x")
+    assert code == 0, err
+    (work / "open").unlink()
+    code, _, _ = fac("run", recipe, "--id", "unfinished", "--workspace", str(work), "--in-place", "--input", "idea=x")
+    assert code == 1
+    finished = tmp_path / "home/runs/done"
+    unfinished = tmp_path / "home/runs/unfinished"
+
+    code, out, _ = fac("clean")
+    assert code == 0 and "done" in out and "unfinished" not in out and "Preview only" in out
+    assert finished.exists() and unfinished.exists()
+
+    code, out, _ = fac("clean", "--yes")
+    assert code == 0 and "Cleaned done" in out
+    assert not finished.exists() and unfinished.exists()
+
+
+def test_clean_skips_runs_with_pending_reviews(fac, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "open").touch()
+    code, _, err = fac(
+        "run",
+        str(tmp_path / "recipe.py"),
+        "--id",
+        "review",
+        "--workspace",
+        str(work),
+        "--in-place",
+        "--input",
+        "idea=x",
+    )
+    assert code == 0, err
+    Ticket.create(
+        tmp_path / "home" / "runs" / "review" / "reviews",
+        Request(run_id="review", path="review", cause="start", kind="review", workspace=str(work)),
+    )
+
+    code, out, _ = fac("clean", "--yes")
+    assert code == 0 and "Skipped pending reviews: review" in out
+    assert (tmp_path / "home/runs/review").exists()
+
+
+def test_clean_removes_isolated_worktrees_and_scoped_branches(fac, repo, tmp_path):
+    (repo / "open").touch()
+    subprocess.run(["git", "add", "open"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "open gate"], cwd=repo, check=True)
+    code, _, err = fac(
+        "run", str(tmp_path / "recipe.py"), "--id", "isolated", "--workspace", str(repo), "--input", "idea=x"
+    )
+    assert code == 0, err
+
+    branches = subprocess.check_output(
+        ["git", "branch", "--list", "factory/isolated/*"], cwd=repo, text=True
+    ).splitlines()
+    worktrees = subprocess.check_output(["git", "worktree", "list", "--porcelain"], cwd=repo, text=True)
+    assert branches and str(tmp_path / "home/runs/isolated/worktrees/main") in worktrees
+
+    code, _, err = fac("clean", "--id", "isolated", "--yes")
+    assert code == 0 and not err
+    assert not subprocess.check_output(["git", "branch", "--list", "factory/isolated/*"], cwd=repo, text=True)
+    assert str(tmp_path / "home/runs/isolated/worktrees/main") not in subprocess.check_output(
+        ["git", "worktree", "list", "--porcelain"], cwd=repo, text=True
+    )
 
 
 @pytest.mark.parametrize(

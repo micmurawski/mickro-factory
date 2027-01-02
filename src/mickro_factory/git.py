@@ -146,6 +146,28 @@ async def add_worktree(source: Path, path: Path, branch: str) -> None:
     ready.touch()
 
 
+async def remove_run_worktrees(source: Path, directory: Path, run_id: str) -> None:
+    """Remove only the worktrees and local branches owned by one factory run."""
+    prefix = f"factory/{run_id}/"
+    listing = await _git(source, "worktree", "list", "--porcelain")
+    registered = {
+        Path(line.removeprefix("worktree ")).resolve()
+        for line in listing.stdout.splitlines()
+        if line.startswith("worktree ")
+    }
+    root = (directory / "worktrees").resolve()
+    for path in sorted(registered):
+        if path != root and root not in path.parents:
+            continue
+        if path.exists():
+            await _git(source, "worktree", "remove", "--force", str(path))
+    await _git(source, "worktree", "prune")
+    branches = await _git(source, "for-each-ref", "--format=%(refname:short)", f"refs/heads/{prefix}")
+    for branch in branches.stdout.splitlines():
+        if branch.startswith(prefix):
+            await _git(source, "branch", "-D", branch)
+
+
 def _nested_repositories(cwd: Path, submodules: frozenset[str] = frozenset()) -> list[str]:
     found = []
     for directory, folders, files in os.walk(cwd):

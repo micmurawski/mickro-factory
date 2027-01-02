@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import fcntl
 import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -17,6 +19,7 @@ from uuid import uuid4
 
 from rich.console import Console
 
+from . import git
 from .dsl import FlowError, check_name
 from .journal import Journal, RunActive, active
 from .models import BLOCKED, DONE, PERMISSIONS, REVISE
@@ -415,6 +418,73 @@ def _list(args: argparse.Namespace) -> int:
     return 0
 
 
+def _clean(args: argparse.Namespace) -> int:
+    """Preview or remove completed runs and their isolated Git work."""
+    runs = load_all(args.home)
+    if args.id is not None:
+        check_name(args.id)
+        selected = [run for run in runs if run.run_id == args.id]
+        if not selected:
+            raise FlowError(f"No run with id {args.id!r}. See: fac list runs")
+        if selected[0].result != DONE or selected[0].running:
+            raise FlowError(f"Run {args.id!r} is not finished successfully; it may still be resumed")
+        runs = selected
+
+    eligible, waiting = [], []
+    for run in runs:
+        if run.result != DONE or run.running:
+            continue
+        if pending(args.home, run.run_id):
+            waiting.append(run.run_id)
+        else:
+            eligible.append(run)
+
+    if args.id is not None and waiting:
+        raise FlowError(f"Run {args.id!r} has a pending review; answer it before cleaning the run")
+    if not eligible:
+        print("No completed runs to clean.")
+        if waiting:
+            print(f"Skipped pending reviews: {', '.join(waiting)}")
+        return 0
+
+    if not args.yes:
+        print("Completed runs eligible for cleanup:")
+        for run in eligible:
+            print(f"  {run.run_id}  {run.flow}")
+        if waiting:
+            print(f"Skipped pending reviews: {', '.join(waiting)}")
+        print("Preview only. Run `fac clean --yes` to remove these runs, worktrees, and local branches.")
+        print("This also deletes unmerged work on the runs' local branches.")
+        return 0
+
+    for run in eligible:
+        directory = args.home / "runs" / run.run_id
+        lock_path = directory / "run.lock"
+        with lock_path.open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise FlowError(f"Run {run.run_id!r} became active; leaving it in place") from exc
+            current = load(directory)
+            if current is None or current.result != DONE or current.running:
+                raise FlowError(f"Run {run.run_id!r} is no longer finished; leaving it in place")
+            journal = directory / "journal.jsonl"
+            if journal.exists():
+                with journal.open(encoding="utf-8") as file:
+                    start = json.loads(file.readline())
+            else:
+                start = {}
+            if start.get("isolate") and start.get("source"):
+                asyncio.run(git.remove_run_worktrees(Path(start["source"]), directory, run.run_id))
+            elif (directory / "worktrees").exists():
+                raise FlowError(f"Cannot identify the repository for {run.run_id!r}; leaving it in place")
+            shutil.rmtree(directory)
+        print(f"Cleaned {run.run_id}")
+    if waiting:
+        print(f"Skipped pending reviews: {', '.join(waiting)}")
+    return 0
+
+
 def _inbox(args: argparse.Namespace) -> int:
     for ticket in pending(args.home):
         request = ticket.request
@@ -483,6 +553,10 @@ def _parser() -> argparse.ArgumentParser:
     resume.add_argument("--permissions", choices=PERMISSIONS, help="as for fac run (default: as before)")
     resume.add_argument("--quiet", action="store_true", help="hide the progress display")
 
+    clean = add("clean", _clean, "remove completed runs and their Git work")
+    clean.add_argument("--id", help="clean just this run (default: all completed runs)")
+    clean.add_argument("--yes", action="store_true", help="remove the listed run data, worktrees, and branches")
+
     stop = add("stop", _stop_run, "stop a running run, as Ctrl-C in its window would; resume it later")
     stop.add_argument("--id", help="run (default: the one that is running)")
     stop.add_argument("--wait", type=float, default=60, metavar="SECONDS", help="how long to wait for it to stop")
@@ -532,7 +606,7 @@ def main(argv: list[str] | None = None) -> int:
     args.home = args.home.expanduser().resolve()
     try:
         return args.action(args)
-    except (FlowError, SandboxError, RunActive, ValueError) as exc:
+    except (FlowError, SandboxError, RunActive, git.GitError, ValueError) as exc:
         print(f"fac: {exc}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
